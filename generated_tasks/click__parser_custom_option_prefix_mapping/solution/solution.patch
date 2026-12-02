@@ -1,0 +1,67 @@
+diff --git a/src/click/parser.py b/src/click/parser.py
+index 4fcbf7c..e9c293f 100644
+--- a/src/click/parser.py
++++ b/src/click/parser.py
+@@ -238,7 +238,12 @@ class _OptionParser:
+         Will be removed in Click 9.0.
+     """
+ 
+-    def __init__(self, ctx: Context | None = None) -> None:
++    def __init__(
++        self,
++        ctx: Context | None = None,
++        prefix_mapping: cabc.Mapping[str, str] | None = None,
++        opt_prefixes: cabc.Iterable[str] | None = None,
++    ) -> None:
+         #: The :class:`~click.Context` for this parser.  This might be
+         #: `None` for some advanced use cases.
+         self.ctx = ctx
+@@ -260,6 +265,11 @@ class _OptionParser:
+         self._short_opt: dict[str, _Option] = {}
+         self._long_opt: dict[str, _Option] = {}
+         self._opt_prefixes = {"-", "--"}
++        if opt_prefixes is not None:
++            self._opt_prefixes.update(opt_prefixes)
++        self.prefix_mapping: dict[str, str] = dict(prefix_mapping or {})
++        for p in self.prefix_mapping:
++            self._opt_prefixes.add(p)
+         self._args: list[_Argument] = []
+ 
+     def add_option(
+@@ -332,8 +342,19 @@ class _OptionParser:
+             # prefixes are valid.
+             if arg == "--":
+                 return
+-            elif arg[:1] in self._opt_prefixes and arglen > 1:
+-                self._process_opts(arg, state)
++            
++            matched_prefix = None
++            for p in sorted(self._opt_prefixes, key=len, reverse=True):
++                if isinstance(arg, str) and arg.startswith(p) and arglen > len(p):
++                    matched_prefix = p
++                    break
++
++            if matched_prefix is not None:
++                processed_arg = arg
++                if matched_prefix in self.prefix_mapping:
++                    standard_prefix = self.prefix_mapping[matched_prefix]
++                    processed_arg = standard_prefix + arg[len(matched_prefix):]
++                self._process_opts(processed_arg, state)
+             elif self.allow_interspersed_args:
+                 state.largs.append(arg)
+             else:
+@@ -490,7 +511,13 @@ class _OptionParser:
+             # (applies to "--foo" for instance), we do not dispatch to the
+             # short option code and will instead raise the no option
+             # error.
+-            if arg[:2] not in self._opt_prefixes:
++            is_two_char = False
++            for p in self._opt_prefixes:
++                if len(p) >= 2 and arg.startswith(p):
++                    is_two_char = True
++                    break
++
++            if not is_two_char:
+                 self._match_short_opt(arg, state)
+                 return
+ 

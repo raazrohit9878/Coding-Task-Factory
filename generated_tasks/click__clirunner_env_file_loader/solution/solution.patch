@@ -1,0 +1,92 @@
+diff --git a/src/click/testing.py b/src/click/testing.py
+index 58696e9..d42f7d7 100644
+--- a/src/click/testing.py
++++ b/src/click/testing.py
+@@ -314,6 +314,24 @@ class Result:
+         return f"<{type(self).__name__} {exc_str}>"
+ 
+ 
++def _parse_env_file(path: str | os.PathLike[str]) -> dict[str, str]:
++    env = {}
++    with open(path, encoding="utf-8") as f:
++        for line in f:
++            line = line.strip()
++            if not line or line.startswith("#"):
++                continue
++            if "=" not in line:
++                continue
++            key, val = line.split("=", 1)
++            key = key.strip()
++            val = val.strip()
++            if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
++                val = val[1:-1]
++            env[key] = val
++    return env
++
++
+ class CliRunner:
+     """The CLI runner provides functionality to invoke a Click command line
+     script for unittesting purposes in a isolated environment.  This only
+@@ -352,6 +370,7 @@ class CliRunner:
+ 
+     charset: str
+     env: cabc.Mapping[str, str | None]
++    env_file: str | os.PathLike[str] | None
+     echo_stdin: bool
+     catch_exceptions: bool
+     capture: CaptureMode
+@@ -360,6 +379,7 @@ class CliRunner:
+         self,
+         charset: str = "utf-8",
+         env: cabc.Mapping[str, str | None] | None = None,
++        env_file: str | os.PathLike[str] | None = None,
+         echo_stdin: bool = False,
+         catch_exceptions: bool = True,
+         capture: CaptureMode = "sys",
+@@ -373,7 +393,11 @@ class CliRunner:
+                 f"capture={capture!r} is not supported on Windows. Use 'sys'."
+             )
+         self.charset = charset
+-        self.env = env or {}
++        file_env = _parse_env_file(env_file) if env_file is not None else {}
++        if env:
++            file_env.update(env)
++        self.env = file_env
++        self.env_file = env_file
+         self.echo_stdin = echo_stdin
+         self.catch_exceptions = catch_exceptions
+         self.capture = capture
+@@ -386,10 +410,14 @@ class CliRunner:
+         return cli.name or "root"
+ 
+     def make_env(
+-        self, overrides: cabc.Mapping[str, str | None] | None = None
++        self,
++        overrides: cabc.Mapping[str, str | None] | None = None,
++        env_file: str | os.PathLike[str] | None = None,
+     ) -> cabc.Mapping[str, str | None]:
+         """Returns the environment overrides for invoking a script."""
+         rv = dict(self.env)
++        if env_file is not None:
++            rv.update(_parse_env_file(env_file))
+         if overrides:
+             rv.update(overrides)
+         return rv
+@@ -600,6 +628,7 @@ class CliRunner:
+         env: cabc.Mapping[str, str | None] | None = None,
+         catch_exceptions: bool | None = None,
+         color: bool = False,
++        env_file: str | os.PathLike[str] | None = None,
+         **extra: t.Any,
+     ) -> Result:
+         """Invokes a command in an isolated environment.  The arguments are
+@@ -662,7 +691,8 @@ class CliRunner:
+             except OSError:
+                 cap_out = cap_err = None
+ 
+-        with self.isolation(input=input, env=env, color=color) as outstreams:
++        invoke_env = self.make_env(env, env_file=env_file)
++        with self.isolation(input=input, env=invoke_env, color=color) as outstreams:
+             # Point the captured streams' fileno() at the saved (original)
+             # fd so that C-level consumers like faulthandler keep working
+             # while fd 1/2 are redirected to the capture tmpfile.

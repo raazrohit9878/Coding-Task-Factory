@@ -1,0 +1,371 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #181818;
+      color: #CCCCCC;
+      font-family: "Inter", sans-serif;
+      overflow: hidden;
+    }
+    .vscode-win {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 38px 1fr 28px;
+      background: #181818;
+    }
+    .titlebar {
+      background: #181818;
+      border-bottom: 1px solid #2B2B2B;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 13px;
+      color: #CCCCCC;
+    }
+    .tb-left { display: flex; align-items: center; gap: 14px; }
+    .tb-menu { display: flex; align-items: center; gap: 12px; color: #CCCCCC; }
+    .tb-center { display: flex; align-items: center; gap: 10px; }
+    .tb-search {
+      width: 420px;
+      height: 24px;
+      background: #242424;
+      border: 1px solid #3C3C3C;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: #CCCCCC;
+      font-size: 13px;
+    }
+    .tb-right { display: flex; align-items: center; gap: 16px; color: #9D9D9D; }
+    .win-btns { display: flex; align-items: center; gap: 18px; padding-left: 8px; font-size: 14px; color: #CCCCCC; }
+
+    .body-row {
+      display: grid;
+      grid-template-columns: 52px 268px 1fr;
+      height: 100%;
+      overflow: hidden;
+    }
+    .activity-bar {
+      background: #181818;
+      border-right: 1px solid #2B2B2B;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0 14px;
+    }
+    .act-group { display: flex; flex-direction: column; align-items: center; gap: 18px; width: 100%; }
+    .act-icon {
+      width: 100%;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #858585;
+      position: relative;
+    }
+    .act-icon.active { color: #FFFFFF; }
+    .act-icon.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 2px;
+      background: #FFFFFF;
+    }
+
+    .sidebar {
+      background: #181818;
+      border-right: 1px solid #2B2B2B;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .sb-top { padding: 10px 0; }
+    .sb-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 16px 10px;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: #BBBBBB;
+    }
+    .sb-folder-hdr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #CCCCCC;
+    }
+    .sb-tree {
+      font-family: "Inter", sans-serif;
+      font-size: 15px;
+      line-height: 1.8;
+      color: #CCCCCC;
+    }
+    .sb-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 1px 14px;
+    }
+    .sb-row.indent { padding-left: 30px; }
+    .sb-row.active { background: #2A2D2E; color: #FFFFFF; }
+    .f-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .f-bat { color: #A074C4; }
+    .f-md { color: #519ABA; }
+    .f-dir { color: #9D9D9D; }
+    .sb-footer { border-top: 1px solid #2B2B2B; }
+    .sb-acc {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #CCCCCC;
+      border-bottom: 1px solid #2B2B2B;
+    }
+
+    .main-col {
+      background: #181818;
+      padding: 4px 8px 6px 6px;
+      display: grid;
+      grid-template-rows: 1fr;
+      height: 100%;
+      overflow: hidden;
+    }
+    .term-card {
+      background: #181818;
+      border: 1px solid #2B2B2B;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .term-tabs {
+      height: 38px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2B2B2B;
+      font-size: 13px;
+      color: #9D9D9D;
+    }
+    .term-tab-list { display: flex; align-items: center; gap: 22px; height: 100%; }
+    .term-tab { height: 100%; display: flex; align-items: center; }
+    .term-tab.active { color: #FFFFFF; border-bottom: 1.5px solid #007ACC; }
+    .term-tools { display: flex; align-items: center; gap: 14px; color: #CCCCCC; font-family: "JetBrains Mono", monospace; font-size: 13px; }
+    .terminal-full {
+      padding: 20px 26px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      line-height: 1.52;
+      color: #E5E7EB;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .prompt { color: #4ADE80; font-weight: 700; }
+    .cmd { color: #93C5FD; }
+    .ok { color: #4ADE80; font-weight: 700; }
+    .nop { color: #FB923C; font-weight: 700; }
+
+    .statusbar {
+      background: #181818;
+      border-top: 1px solid #2B2B2B;
+      color: #CCCCCC;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-right: 14px;
+      font-size: 13px;
+    }
+    .sb-left-bar { display: flex; align-items: center; gap: 14px; height: 100%; }
+    .remote-btn {
+      background: #007ACC;
+      color: #FFFFFF;
+      width: 42px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .sb-right-bar { display: flex; align-items: center; gap: 18px; }
+  </style>
+
+  <div id="root" data-composition-id="scene-docker" data-width="1920" data-height="1080">
+    <div class="vscode-win">
+      <div class="titlebar" data-layout-ignore>
+        <div class="tb-left">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M17.5 2L7.5 11.2L3.5 8.1L2 9.1L5.8 12L2 14.9L3.5 15.9L7.5 12.8L17.5 22L22 19.8V4.2L17.5 2Z" fill="#007ACC"/>
+          </svg>
+          <div class="tb-menu">
+            <span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span><span>Run</span><span>Terminal</span><span>Help</span>
+          </div>
+        </div>
+        <div class="tb-center">
+          <span>&#8592;</span><span>&#8594;</span>
+          <div class="tb-search">&#128269; Innodata AI Hackathon</div>
+        </div>
+        <div class="tb-right">
+          <span>&#9635;</span><span>&#9645;</span><span>&#9647;</span>
+          <div class="win-btns"><span>&#8212;</span><span>&#9633;</span><span>&#10005;</span></div>
+        </div>
+      </div>
+
+      <div class="body-row">
+        <div class="activity-bar" data-layout-ignore>
+          <div class="act-group">
+            <div class="act-icon active">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="6" y1="8.5" x2="6" y2="15.5"/><path d="M18 8.5c0 4.5-12 2.5-12 7"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/></svg>
+            </div>
+          </div>
+          <div class="act-group">
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1z"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar" data-layout-ignore>
+          <div class="sb-top">
+            <div class="sb-title"><span>EXPLORER</span><span>···</span></div>
+            <div class="sb-folder-hdr"><span>&#9662;</span><span>INNODATA AI HACKATHON</span></div>
+            <div class="sb-tree">
+              <div class="sb-row"><span class="f-badge f-dir">&#9662;</span><span>generated_tasks</span></div>
+              <div class="sb-row indent"><span class="f-badge f-md">MD</span><span>VALIDATION_REPORT.md</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">{}</span><span>validation_report.json</span></div>
+              <div class="sb-row"><span class="f-badge f-dir">&#9662;</span><span>runs/docker_final</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">&#9656;</span><span>click__choice_...</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">&#9656;</span><span>click__clirunner_...</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">&#9656;</span><span>click__command_...</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">&#9656;</span><span>click__help_...</span></div>
+              <div class="sb-row indent"><span class="f-badge f-dir">&#9656;</span><span>click__parser_...</span></div>
+              <div class="sb-row active"><span class="f-badge f-bat">BAT</span><span>run_pipeline.bat</span></div>
+              <div class="sb-row"><span class="f-badge f-md">MD</span><span>TECHNICAL_EXPLANATION.md</span></div>
+            </div>
+          </div>
+          <div class="sb-footer">
+            <div class="sb-acc">&#9656; Outline</div>
+            <div class="sb-acc">&#9656; Timeline</div>
+          </div>
+        </div>
+
+        <div class="main-col">
+          <div class="term-card">
+            <div class="term-tabs" data-layout-ignore>
+              <div class="term-tab-list">
+                <span class="term-tab">Problems</span>
+                <span class="term-tab">Output</span>
+                <span class="term-tab">Debug Console</span>
+                <span class="term-tab active">Terminal</span>
+                <span class="term-tab">Ports</span>
+              </div>
+              <div class="term-tools">
+                <span>&gt;_ pwsh</span><span>+ &#9662;</span><span>&#128465;</span><span>···</span><span>&#8963;</span><span>&#215;</span>
+              </div>
+            </div>
+            <div class="terminal-full" data-hold>
+              <div id="sd-c1" class="clip" data-start="0" data-duration="12.0">
+                <span class="prompt">PS ...&gt;</span> <span class="cmd">harbor run -p generated_tasks\click__choice_case_insensitive_flag -a nop -k 1</span>
+              </div>
+              <div id="sd-o1" class="clip" data-start="0.7" data-duration="11.3">
+                Docker trial complete · <span class="nop">Reward: 0.0</span> (feature 0/6, regression 2434 passed, 0 failed)
+              </div>
+              <div id="sd-c2" class="clip" data-start="1.7" data-duration="10.3">
+                <span class="prompt">PS ...&gt;</span> <span class="cmd">harbor run -p generated_tasks\click__choice_case_insensitive_flag -a oracle -k 1</span>
+              </div>
+              <div id="sd-o2" class="clip" data-start="2.5" data-duration="9.5">
+                Docker trial complete · <span class="ok">Reward: 1.0</span> (feature 6/6, regression 2434 passed, 0 failed)
+              </div>
+              <div id="sd-c3" class="clip" data-start="3.5" data-duration="8.5">
+                <span class="prompt">PS ...&gt;</span> <span class="cmd">.\run_pipeline.bat validate</span>
+              </div>
+              <div id="sd-r1" class="clip" data-start="4.2" data-duration="7.8">
+                <span class="ok">PASS</span> click__choice_case_insensitive_flag: nop=0.0 (0/6), oracle=1.0 (6/6), reg_failed=0
+              </div>
+              <div id="sd-r2" class="clip" data-start="4.7" data-duration="7.3">
+                <span class="ok">PASS</span> click__clirunner_env_file_loader: nop=0.0 (0/5), oracle=1.0 (5/5), reg_failed=0
+              </div>
+              <div id="sd-r3" class="clip" data-start="5.2" data-duration="6.8">
+                <span class="ok">PASS</span> click__command_collection_alias_dispatch: nop=0.0 (0/5), oracle=1.0 (5/5), reg_failed=0
+              </div>
+              <div id="sd-r4" class="clip" data-start="5.7" data-duration="6.3">
+                <span class="ok">PASS</span> click__help_formatter_custom_section: nop=0.0 (0/6), oracle=1.0 (6/6), reg_failed=0
+              </div>
+              <div id="sd-r5" class="clip" data-start="6.2" data-duration="5.8">
+                <span class="ok">PASS</span> click__parser_custom_option_prefix_mapping: nop=0.0 (0/6), oracle=1.0 (6/6), reg_failed=0
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar" data-layout-ignore>
+        <div class="sb-left-bar">
+          <div class="remote-btn">&gt;&lt;</div>
+          <span>&#8855; 0 &#9888; 0</span>
+          <span>5/5 Harbor Docker trials verified (nop=0.0, oracle=1.0)</span>
+        </div>
+        <div class="sb-right-bar">
+          <span>Python 3.13.5 (.venv)</span>
+          <span>Docker 29.10.1</span>
+          <span>Ready for submission</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#sd-c1", { opacity: 0.9 }, { opacity: 1, duration: 0.14 }, 0);
+    tl.fromTo("#sd-o1", { opacity: 0 }, { opacity: 1, duration: 0.14 }, 0.7);
+    tl.fromTo("#sd-c2", { opacity: 0 }, { opacity: 1, duration: 0.14 }, 1.7);
+    tl.fromTo("#sd-o2", { opacity: 0 }, { opacity: 1, duration: 0.14 }, 2.5);
+    tl.fromTo("#sd-c3", { opacity: 0 }, { opacity: 1, duration: 0.14 }, 3.5);
+    tl.fromTo("#sd-r1", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 4.2);
+    tl.fromTo("#sd-r2", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 4.7);
+    tl.fromTo("#sd-r3", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 5.2);
+    tl.fromTo("#sd-r4", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 5.7);
+    tl.fromTo("#sd-r5", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 6.2);
+    window.__timelines["scene-docker"] = tl;
+  </script>
+</template>

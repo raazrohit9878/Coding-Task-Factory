@@ -1,0 +1,115 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"color-ground","type":"color","label":"Editor Background","default":"#181818"},
+    {"id":"color-ink","type":"color","label":"Terminal Text","default":"#E5E7EB"},
+    {"id":"color-accent","type":"color","label":"Prompt Green","default":"#4ADE80"},
+    {"id":"font-mono","type":"string","label":"Code Font","default":"JetBrains Mono"},
+    {"id":"font-body","type":"string","label":"UI Font","default":"Inter"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Track 1 — Coding Task Factory CLI Walkthrough</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #181818;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="32"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div
+        id="scene-analyze"
+        class="clip"
+        data-beat="analyze"
+        data-composition-id="scene-analyze"
+        data-composition-src="compositions/scene_analyze.html"
+        data-start="0"
+        data-duration="5.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="scene-generate"
+        class="clip"
+        data-beat="generate"
+        data-composition-id="scene-generate"
+        data-composition-src="compositions/scene_generate.html"
+        data-start="5.5"
+        data-duration="8.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="scene-inspect"
+        class="clip"
+        data-beat="inspect"
+        data-composition-id="scene-inspect"
+        data-composition-src="compositions/scene_inspect.html"
+        data-start="14"
+        data-duration="6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="scene-docker"
+        class="clip"
+        data-beat="docker"
+        data-composition-id="scene-docker"
+        data-composition-src="compositions/scene_docker.html"
+        data-start="20"
+        data-duration="12"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- Subtle soft key ticks on command prompts only -->
+      <audio id="sfx-key-1" class="clip" src="assets/audio/pop_tick.mp3" data-start="0.85" data-duration="0.45" data-track-index="2" data-volume="0.35"></audio>
+      <audio id="sfx-key-2" class="clip" src="assets/audio/pop_tick.mp3" data-start="5.50" data-duration="0.45" data-track-index="2" data-volume="0.35"></audio>
+      <audio id="sfx-key-3" class="clip" src="assets/audio/pop_tick.mp3" data-start="15.05" data-duration="0.45" data-track-index="2" data-volume="0.35"></audio>
+      <audio id="sfx-key-4" class="clip" src="assets/audio/pop_tick.mp3" data-start="21.70" data-duration="0.45" data-track-index="2" data-volume="0.35"></audio>
+      <audio id="sfx-key-5" class="clip" src="assets/audio/pop_tick.mp3" data-start="23.50" data-duration="0.45" data-track-index="2" data-volume="0.35"></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

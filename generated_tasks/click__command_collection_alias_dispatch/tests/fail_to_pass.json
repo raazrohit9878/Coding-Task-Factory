@@ -1,0 +1,7 @@
+[
+  "tests/test_feature_command_collection_alias_dispatch.py::test_command_collection_basic_aliases",
+  "tests/test_feature_command_collection_alias_dispatch.py::test_command_collection_alias_listing",
+  "tests/test_feature_command_collection_alias_dispatch.py::test_command_collection_prefix_map",
+  "tests/test_feature_command_collection_alias_dispatch.py::test_command_collection_prefix_map_missing",
+  "tests/test_feature_command_collection_alias_dispatch.py::test_command_collection_combined_aliases_and_prefix"
+]

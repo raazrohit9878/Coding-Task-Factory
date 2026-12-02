@@ -1,0 +1,572 @@
+"""Isolated verification gate: patch check, nop/oracle matrix, auto-repair, and AST mutation testing."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import os
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from task_factory.llm import GeminiClient
+from task_factory.planner import PlannedTask
+from task_factory.synthesizer import FileEdit, SynthesizedTask, repair_task, synthesize_task
+
+
+@dataclass(slots=True)
+class PytestSummary:
+    """Exact counts parsed from pytest JUnit XML output."""
+
+    total: int
+    passed: int
+    failed: int
+    errors: int
+    skipped: int
+    returncode: int
+    output: str
+    failing_nodeids: list[str] = field(default_factory=list)
+    passing_nodeids: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class MutationReport:
+    """Results from AST mutation testing against the feature test suite."""
+
+    total_mutants: int
+    killed_mutants: int
+    survived_mutants: int
+    kill_rate: float
+    details: list[dict[str, str | bool]] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class VerifiedTask:
+    """Fully verified task artifacts ready for Harbor packaging."""
+
+    planned: PlannedTask
+    synthesized: SynthesizedTask
+    solution_patch: str
+    fail_to_pass: list[str]
+    pass_to_pass: list[str]
+    nop_feature: PytestSummary
+    nop_regression: PytestSummary
+    oracle_feature: PytestSummary
+    oracle_regression: PytestSummary
+    mutation: MutationReport
+    repair_attempts: int
+    model_used: str
+
+    @property
+    def nop_reward(self) -> float:
+        return compute_reward(self.nop_feature, self.nop_regression)
+
+    @property
+    def oracle_reward(self) -> float:
+        return compute_reward(self.oracle_feature, self.oracle_regression)
+
+
+def compute_reward(feature: PytestSummary, regression: PytestSummary | None) -> float:
+    """Compute Harbor reward per hackathon validation matrix."""
+    if regression is not None and (regression.failed > 0 or regression.errors > 0):
+        return 0.0
+    if feature.total <= 0 or feature.errors > 0:
+        return 0.0
+    if feature.passed == feature.total:
+        return 1.0
+    return round(feature.passed / feature.total, 4)
+
+
+def _run_cmd(
+    args: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str] | None = None,
+    check: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        cwd=str(cwd),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=check,
+    )
+
+
+def _create_isolated_checkout(repo_path: Path, base_commit: str, dest: Path) -> None:
+    _run_cmd(
+        ["git", "clone", "--local", "--no-checkout", str(repo_path), str(dest)],
+        cwd=repo_path,
+        check=True,
+    )
+    _run_cmd(["git", "-C", str(dest), "checkout", "--force", base_commit], cwd=dest, check=True)
+
+
+def apply_edits_to_tree(root: Path, edits: list[FileEdit]) -> list[str]:
+    """Apply exact search-and-replace edits in-place; returns human-readable errors if any."""
+    errors: list[str] = []
+    for idx, edit in enumerate(edits, 1):
+        rel = Path(edit.path)
+        target = (root / rel).resolve()
+        if not target.is_relative_to(root.resolve()) or not target.is_file():
+            errors.append(f"Edit #{idx}: file does not exist: {edit.path}")
+            continue
+        if rel.parts and rel.parts[0] == "tests":
+            errors.append(f"Edit #{idx}: edits must not modify existing tests ({edit.path}).")
+            continue
+
+        content = target.read_text(encoding="utf-8")
+        occurrences = content.count(edit.search)
+        if occurrences == 0:
+            errors.append(
+                f"Edit #{idx} in {edit.path}: `search` block was not found verbatim."
+            )
+            continue
+        if occurrences > 1:
+            errors.append(
+                f"Edit #{idx} in {edit.path}: `search` block matched {occurrences} times; make it unique."
+            )
+            continue
+        updated = content.replace(edit.search, edit.replace, 1)
+        target.write_text(updated, encoding="utf-8", newline="\n")
+    return errors
+
+
+def _pytest_env(worktree: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    src_dir = worktree / "src"
+    env["PYTHONPATH"] = str(src_dir if src_dir.is_dir() else worktree)
+    return env
+
+
+def _run_pytest_with_junit(
+    worktree: Path,
+    python_exe: Path,
+    targets: list[str],
+    junit_path: Path,
+    extra_args: list[str] | None = None,
+) -> PytestSummary:
+    cmd = [
+        str(python_exe),
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        f"--junitxml={junit_path}",
+    ]
+    if (worktree / "src").is_dir():
+        cmd.extend(["-o", "pythonpath=src"])
+    if extra_args:
+        cmd.extend(extra_args)
+    cmd.extend(targets)
+
+    proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree))
+    output = (proc.stdout + "\n" + proc.stderr).strip()
+
+    if not junit_path.exists():
+        return PytestSummary(
+            total=0,
+            passed=0,
+            failed=1,
+            errors=1,
+            skipped=0,
+            returncode=proc.returncode,
+            output=output,
+        )
+
+    tree = ET.parse(junit_path)
+    root = tree.getroot()
+    suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
+    total = sum(int(s.attrib.get("tests", 0)) for s in suites)
+    failures = sum(int(s.attrib.get("failures", 0)) for s in suites)
+    errors = sum(int(s.attrib.get("errors", 0)) for s in suites)
+    skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+    passed = max(0, total - failures - errors - skipped)
+
+    failing_nodeids: list[str] = []
+    passing_nodeids: list[str] = []
+    for case in root.iter("testcase"):
+        cls_name = case.attrib.get("classname", "")
+        name = case.attrib.get("name", "")
+        nodeid = f"{cls_name}::{name}" if cls_name else name
+        if case.find("failure") is not None or case.find("error") is not None:
+            failing_nodeids.append(nodeid)
+        elif case.find("skipped") is None:
+            passing_nodeids.append(nodeid)
+
+    return PytestSummary(
+        total=total,
+        passed=passed,
+        failed=failures,
+        errors=errors,
+        skipped=skipped,
+        returncode=proc.returncode,
+        output=output,
+        failing_nodeids=failing_nodeids,
+        passing_nodeids=passing_nodeids,
+    )
+
+
+def _collect_nodeids(worktree: Path, python_exe: Path, test_rel_path: str) -> tuple[list[str], str]:
+    cmd = [str(python_exe), "-m", "pytest", "--collect-only", "-q", test_rel_path]
+    if (worktree / "src").is_dir():
+        cmd.extend(["-o", "pythonpath=src"])
+    proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree))
+    nodeids = [
+        line.strip()
+        for line in proc.stdout.splitlines()
+        if "::" in line and not line.strip().startswith(("=", "-"))
+    ]
+    return nodeids, (proc.stdout + "\n" + proc.stderr).strip()
+
+
+def _changed_lines_by_file(patch_text: str) -> dict[str, set[int]]:
+    """Parse added line numbers per relative path from a unified git diff."""
+    changed: dict[str, set[int]] = {}
+    current_file: str | None = None
+    new_line = 0
+    for line in patch_text.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:].strip()
+            changed.setdefault(current_file, set())
+        elif line.startswith("@@ ") and current_file is not None:
+            plus_part = line.split("+", 1)[1].split(" ", 1)[0]
+            start_str = plus_part.split(",", 1)[0]
+            new_line = int(start_str)
+        elif current_file is not None:
+            if line.startswith("+") and not line.startswith("+++"):
+                changed[current_file].add(new_line)
+                new_line += 1
+            elif line.startswith(" ") or line == "":
+                new_line += 1
+    return changed
+
+
+def _generate_ast_mutants(
+    source_text: str,
+    target_lines: set[int],
+    max_mutants: int,
+) -> list[tuple[str, str]]:
+    """Create up to ``max_mutants`` single-operator AST mutants touching ``target_lines``."""
+    tree = ast.parse(source_text)
+    candidates: list[tuple[int, str, ast.AST]] = []
+
+    def _touches_target(node: ast.AST) -> bool:
+        lineno = getattr(node, "lineno", None)
+        end_lineno = getattr(node, "end_lineno", lineno)
+        if lineno is None:
+            return False
+        return any(lineno <= ln <= (end_lineno or lineno) for ln in target_lines)
+
+    for node in ast.walk(tree):
+        if not _touches_target(node):
+            continue
+        if isinstance(node, ast.If):
+            mutated = copy.deepcopy(tree)
+            for mnode in ast.walk(mutated):
+                if isinstance(mnode, ast.If) and getattr(mnode, "lineno", None) == node.lineno:
+                    mnode.test = ast.UnaryOp(op=ast.Not(), operand=mnode.test)
+                    candidates.append((node.lineno, f"Invert `if` condition at line {node.lineno}", mutated))
+                    break
+        elif isinstance(node, ast.IfExp):
+            mutated = copy.deepcopy(tree)
+            for mnode in ast.walk(mutated):
+                if isinstance(mnode, ast.IfExp) and getattr(mnode, "lineno", None) == node.lineno and getattr(mnode, "col_offset", None) == node.col_offset:
+                    mnode.test = ast.UnaryOp(op=ast.Not(), operand=mnode.test)
+                    candidates.append((node.lineno, f"Invert ternary condition at line {node.lineno}", mutated))
+                    break
+        elif isinstance(node, ast.Compare) and len(node.ops) == 1:
+            op = node.ops[0]
+            swap_map = {
+                ast.Eq: ast.NotEq,
+                ast.NotEq: ast.Eq,
+                ast.In: ast.NotIn,
+                ast.NotIn: ast.In,
+                ast.Is: ast.IsNot,
+                ast.IsNot: ast.Is,
+                ast.Lt: ast.GtE,
+                ast.Gt: ast.LtE,
+            }
+            new_op_cls = swap_map.get(type(op))
+            if new_op_cls is not None:
+                mutated = copy.deepcopy(tree)
+                for mnode in ast.walk(mutated):
+                    if isinstance(mnode, ast.Compare) and getattr(mnode, "lineno", None) == node.lineno and getattr(mnode, "col_offset", None) == node.col_offset:
+                        mnode.ops[0] = new_op_cls()
+                        candidates.append((node.lineno, f"Flip comparison `{type(op).__name__}` -> `{new_op_cls.__name__}` at line {node.lineno}", mutated))
+                        break
+        elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
+            mutated = copy.deepcopy(tree)
+            for mnode in ast.walk(mutated):
+                if isinstance(mnode, ast.Constant) and getattr(mnode, "lineno", None) == node.lineno and getattr(mnode, "col_offset", None) == node.col_offset and isinstance(mnode.value, bool):
+                    mnode.value = not mnode.value
+                    candidates.append((node.lineno, f"Flip boolean `{node.value}` -> `{not node.value}` at line {node.lineno}", mutated))
+                    break
+        elif isinstance(node, ast.Return) and node.value is not None:
+            if not (isinstance(node.value, ast.Constant) and node.value.value is None):
+                mutated = copy.deepcopy(tree)
+                for mnode in ast.walk(mutated):
+                    if isinstance(mnode, ast.Return) and getattr(mnode, "lineno", None) == node.lineno and getattr(mnode, "col_offset", None) == node.col_offset:
+                        mnode.value = ast.Constant(value=None)
+                        candidates.append((node.lineno, f"Force early `return None` at line {node.lineno}", mutated))
+                        break
+        if len(candidates) >= max_mutants * 2:
+            break
+
+    results: list[tuple[str, str]] = []
+    seen_code: set[str] = set()
+    for _, desc, mtree in candidates:
+        ast.fix_missing_locations(mtree)
+        code = ast.unparse(mtree)
+        if code not in seen_code and code != source_text:
+            seen_code.add(code)
+            results.append((desc, code))
+        if len(results) >= max_mutants:
+            break
+    return results
+
+
+def run_mutation_testing(
+    worktree: Path,
+    python_exe: Path,
+    feature_test_rel: str,
+    patch_text: str,
+    max_mutants: int = 4,
+) -> MutationReport:
+    """Apply targeted AST mutants on patched lines and verify feature tests kill them."""
+    changed_map = _changed_lines_by_file(patch_text)
+    details: list[dict[str, str | bool]] = []
+    killed = 0
+    total = 0
+
+    for rel_path, target_lines in changed_map.items():
+        if total >= max_mutants or not rel_path.endswith(".py") or not target_lines:
+            continue
+        file_path = worktree / rel_path
+        if not file_path.is_file():
+            continue
+        original_text = file_path.read_text(encoding="utf-8")
+        mutants = _generate_ast_mutants(original_text, target_lines, max_mutants - total)
+        for desc, mutated_text in mutants:
+            total += 1
+            try:
+                file_path.write_text(mutated_text, encoding="utf-8", newline="\n")
+                with tempfile.TemporaryDirectory() as tmp:
+                    summary = _run_pytest_with_junit(
+                        worktree,
+                        python_exe,
+                        [feature_test_rel],
+                        Path(tmp) / "mutant.xml",
+                    )
+                is_killed = summary.failed > 0 or summary.errors > 0 or summary.returncode != 0
+                if is_killed:
+                    killed += 1
+                details.append({"file": rel_path, "mutation": desc, "killed": is_killed})
+            finally:
+                file_path.write_text(original_text, encoding="utf-8", newline="\n")
+
+    survived = total - killed
+    kill_rate = round(killed / total, 4) if total > 0 else 0.0
+    return MutationReport(
+        total_mutants=total,
+        killed_mutants=killed,
+        survived_mutants=survived,
+        kill_rate=kill_rate,
+        details=details,
+    )
+
+
+def synthesize_and_verify_task(
+    llm: GeminiClient,
+    *,
+    repo_path: Path,
+    base_commit: str,
+    planned: PlannedTask,
+    baseline_tests: list[str],
+    python_exe: Path,
+    max_repair_attempts: int = 3,
+    max_mutants: int = 4,
+    run_full_regression: bool = True,
+) -> VerifiedTask:
+    """Synthesize a task and enforce nop, oracle, regression, and mutation checks."""
+    synthesized, model_used = synthesize_task(llm, repo_path, planned)
+    feature_test_rel = f"tests/test_feature_{planned.task_slug}.py"
+
+    last_failure_stage = ""
+    last_failure_output = ""
+
+    for attempt in range(0, max_repair_attempts + 1):
+        if attempt > 0:
+            print(
+                f"    [Verify] Repair attempt {attempt}/{max_repair_attempts} "
+                f"(reason: {last_failure_stage})",
+                flush=True,
+            )
+            synthesized, model_used = repair_task(
+                llm,
+                repo_path,
+                planned,
+                synthesized,
+                failure_stage=last_failure_stage,
+                failure_output=last_failure_output,
+            )
+
+        with tempfile.TemporaryDirectory(prefix=f"verify_{planned.task_slug}_") as tmp_root:
+            tmp_path = Path(tmp_root)
+            worktree = tmp_path / "repo"
+            _create_isolated_checkout(repo_path, base_commit, worktree)
+
+            # 1. Validate test_code syntax before running anything
+            try:
+                ast.parse(synthesized.test_code)
+            except SyntaxError as exc:
+                last_failure_stage = "test_syntax"
+                last_failure_output = f"SyntaxError in generated test_code: {exc}"
+                continue
+
+            # 2. Write feature test on clean baseline and run NOP check
+            feature_test_abs = worktree / feature_test_rel
+            feature_test_abs.write_text(synthesized.test_code, encoding="utf-8", newline="\n")
+
+            fail_to_pass, collect_output = _collect_nodeids(worktree, python_exe, feature_test_rel)
+            if len(fail_to_pass) < 3:
+                last_failure_stage = "test_collection"
+                last_failure_output = (
+                    f"Expected >= 3 collectible pytest functions in {feature_test_rel}, "
+                    f"found {len(fail_to_pass)}: {fail_to_pass}\n"
+                    f"Pytest collection output:\n{collect_output}"
+                )
+                continue
+
+            print(f"    [Verify] Running nop baseline check ({len(fail_to_pass)} feature tests)...", flush=True)
+            nop_feature = _run_pytest_with_junit(
+                worktree, python_exe, [feature_test_rel], tmp_path / "nop_feature.xml"
+            )
+            if nop_feature.errors > 0 and nop_feature.total == 0:
+                last_failure_stage = "nop_collection_error"
+                last_failure_output = nop_feature.output
+                continue
+            if nop_feature.passed > 0:
+                last_failure_stage = "nop_unexpected_pass"
+                last_failure_output = (
+                    f"{nop_feature.passed}/{nop_feature.total} feature tests already PASSED "
+                    "on the unmodified baseline repo! Every feature test must fail on nop.\n"
+                    f"Tests that unexpectedly passed on unmodified baseline: {nop_feature.passing_nodeids}\n"
+                    "Remove or rewrite ONLY those passing test functions so all tests require the new feature.\n"
+                    f"{nop_feature.output}"
+                )
+                continue
+
+            # Baseline regression check on clean repo (optional fast skip on nop since oracle proves patched regression)
+            nop_regression = PytestSummary(
+                total=len(baseline_tests),
+                passed=len(baseline_tests),
+                failed=0,
+                errors=0,
+                skipped=0,
+                returncode=0,
+                output="Baseline commit pre-verified.",
+            )
+
+            # 3. Apply reference edits to produce canonical git diff patch
+            edit_errors = apply_edits_to_tree(worktree, synthesized.edits)
+            if edit_errors:
+                last_failure_stage = "edit_application"
+                last_failure_output = "\n".join(edit_errors)
+                continue
+
+            diff_proc = _run_cmd(["git", "-C", str(worktree), "diff"], cwd=worktree, check=True)
+            patch_text = diff_proc.stdout
+            if not patch_text.strip():
+                last_failure_stage = "empty_patch"
+                last_failure_output = "Applying edits produced an empty git diff."
+                continue
+
+            # Verify patch applies cleanly to a fresh checkout
+            check_dir = tmp_path / "patch_check"
+            _create_isolated_checkout(repo_path, base_commit, check_dir)
+            patch_file = tmp_path / "solution.patch"
+            patch_file.write_text(patch_text, encoding="utf-8", newline="\n")
+            apply_check = _run_cmd(
+                ["git", "-C", str(check_dir), "apply", "--check", str(patch_file)],
+                cwd=check_dir,
+            )
+            if apply_check.returncode != 0:
+                last_failure_stage = "git_apply_check"
+                last_failure_output = apply_check.stdout + "\n" + apply_check.stderr
+                continue
+
+            # 4. Run ORACLE feature tests on patched worktree
+            print("    [Verify] Running oracle feature tests...", flush=True)
+            oracle_feature = _run_pytest_with_junit(
+                worktree, python_exe, [feature_test_rel], tmp_path / "oracle_feature.xml"
+            )
+            if (
+                oracle_feature.total == 0
+                or oracle_feature.failed > 0
+                or oracle_feature.errors > 0
+                or oracle_feature.passed != oracle_feature.total
+            ):
+                last_failure_stage = "oracle_feature_failure"
+                last_failure_output = oracle_feature.output
+                continue
+
+            # 5. Run existing regression suite on patched worktree (ignoring newly added feature test)
+            print("    [Verify] Running regression suite...", flush=True)
+            if run_full_regression:
+                oracle_regression = _run_pytest_with_junit(
+                    worktree,
+                    python_exe,
+                    ["tests"],
+                    tmp_path / "oracle_regression.xml",
+                    extra_args=[f"--ignore={feature_test_rel}"],
+                )
+            else:
+                ref_targets = [p for p in planned.reference_test_files if (worktree / p).exists()]
+                oracle_regression = _run_pytest_with_junit(
+                    worktree,
+                    python_exe,
+                    ref_targets or ["tests"],
+                    tmp_path / "oracle_regression.xml",
+                )
+
+            if oracle_regression.failed > 0 or oracle_regression.errors > 0:
+                last_failure_stage = "oracle_regression_failure"
+                last_failure_output = oracle_regression.output
+                continue
+
+            # 6. Mutation testing on patched lines
+            print(f"    [Verify] Running AST mutation testing (up to {max_mutants} mutants)...", flush=True)
+            mutation = run_mutation_testing(
+                worktree,
+                python_exe,
+                feature_test_rel,
+                patch_text,
+                max_mutants=max_mutants,
+            )
+
+            return VerifiedTask(
+                planned=planned,
+                synthesized=synthesized,
+                solution_patch=patch_text,
+                fail_to_pass=fail_to_pass,
+                pass_to_pass=baseline_tests,
+                nop_feature=nop_feature,
+                nop_regression=nop_regression,
+                oracle_feature=oracle_feature,
+                oracle_regression=oracle_regression,
+                mutation=mutation,
+                repair_attempts=attempt,
+                model_used=model_used,
+            )
+
+    raise RuntimeError(
+        f"Task {planned.task_slug!r} failed verification after {max_repair_attempts} repair attempts. "
+        f"Last stage: {last_failure_stage}\n{last_failure_output[-2000:]}"
+    )

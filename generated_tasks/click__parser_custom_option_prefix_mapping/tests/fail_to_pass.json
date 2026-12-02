@@ -1,0 +1,8 @@
+[
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_basic",
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_with_opt_prefixes",
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_takes_value",
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_short_option",
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_unknown_option",
+  "tests/test_feature_parser_custom_option_prefix_mapping.py::test_custom_prefix_mapping_interspersed_args"
+]

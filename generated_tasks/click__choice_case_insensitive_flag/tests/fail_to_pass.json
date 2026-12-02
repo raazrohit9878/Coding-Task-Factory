@@ -1,0 +1,8 @@
+[
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_insensitive_flag_default",
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_insensitive_flag_true",
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_insensitive_matching",
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_insensitive_cli_integration",
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_insensitive_invalid_raises",
+  "tests/test_feature_choice_case_insensitive_flag.py::test_choice_case_sensitive_strict"
+]

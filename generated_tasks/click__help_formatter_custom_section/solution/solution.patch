@@ -1,0 +1,27 @@
+diff --git a/src/click/formatting.py b/src/click/formatting.py
+index c4aa2de..a4ab30e 100644
+--- a/src/click/formatting.py
++++ b/src/click/formatting.py
+@@ -270,6 +270,22 @@ class HelpFormatter:
+             else:
+                 self.write("\n")
+ 
++    def write_custom_section(
++        self, heading: str, data: cabc.Iterable[tuple[str, str]] | str
++    ) -> None:
++        """Writes a custom section into the buffer with a heading and data.
++
++        :param heading: the heading for the custom section.
++        :param data: either a definition list of two-tuple pairs or a text string.
++        """
++        with self.section(heading):
++            if isinstance(data, str):
++                self.write_text(data)
++            else:
++                rows = list(data)
++                if rows:
++                    self.write_dl(rows)
++
+     @contextmanager
+     def section(self, name: str) -> cabc.Generator[None]:
+         """Helpful context manager that writes a paragraph, a heading,

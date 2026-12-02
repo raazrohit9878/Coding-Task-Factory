@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "innodata-coding-task-factory"
+version = "0.1.0"
+description = "Automated Harbor v0.25.x Coding Task Factory pipeline for Track 1"
+requires-python = ">=3.11"
+dependencies = [
+    "harbor==0.25.*",
+    "google-genai>=1.0.0",
+    "python-dotenv>=1.0.0",
+    "pydantic>=2.12.0",
+    "pytest>=8.0.0",
+    "rich>=14.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["task_factory*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,15 @@
+.env
+.venv/
+repos/
+__pycache__/
+*.pyc
+.pytest_cache/
+_harbor_runs/
+runs/
+~$*
+Screenshot*.png
+demo_video/node_modules/
+demo_video/.hyperframes/
+demo_video/.media/
+demo_video/.thumbnails/
+demo_video/.waveform-cache/

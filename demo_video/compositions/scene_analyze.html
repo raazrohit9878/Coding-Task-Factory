@@ -1,0 +1,417 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #181818;
+      color: #CCCCCC;
+      font-family: "Inter", sans-serif;
+      overflow: hidden;
+    }
+    .vscode-win {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: 38px 1fr 28px;
+      background: #181818;
+    }
+    .titlebar {
+      background: #181818;
+      border-bottom: 1px solid #2B2B2B;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 13px;
+      color: #CCCCCC;
+    }
+    .tb-left { display: flex; align-items: center; gap: 14px; }
+    .tb-menu { display: flex; align-items: center; gap: 12px; color: #CCCCCC; }
+    .tb-center { display: flex; align-items: center; gap: 10px; }
+    .tb-search {
+      width: 420px;
+      height: 24px;
+      background: #242424;
+      border: 1px solid #3C3C3C;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: #CCCCCC;
+      font-size: 13px;
+    }
+    .tb-right { display: flex; align-items: center; gap: 16px; color: #9D9D9D; }
+    .win-btns { display: flex; align-items: center; gap: 18px; padding-left: 8px; font-size: 14px; color: #CCCCCC; }
+
+    .body-row {
+      display: grid;
+      grid-template-columns: 52px 268px 1fr;
+      height: 100%;
+      overflow: hidden;
+    }
+    .activity-bar {
+      background: #181818;
+      border-right: 1px solid #2B2B2B;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0 14px;
+    }
+    .act-group { display: flex; flex-direction: column; align-items: center; gap: 18px; width: 100%; }
+    .act-icon {
+      width: 100%;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #858585;
+      position: relative;
+    }
+    .act-icon.active { color: #FFFFFF; }
+    .act-icon.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 2px;
+      background: #FFFFFF;
+    }
+
+    .sidebar {
+      background: #181818;
+      border-right: 1px solid #2B2B2B;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .sb-top { padding: 10px 0; }
+    .sb-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 16px 10px;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: #BBBBBB;
+    }
+    .sb-folder-hdr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #CCCCCC;
+    }
+    .sb-tree {
+      font-family: "Inter", sans-serif;
+      font-size: 15px;
+      line-height: 1.8;
+      color: #CCCCCC;
+    }
+    .sb-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 1px 14px;
+    }
+    .sb-row.indent { padding-left: 30px; }
+    .sb-row.active { background: #2A2D2E; color: #FFFFFF; }
+    .f-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .f-py { color: #519ABA; }
+    .f-md { color: #519ABA; }
+    .f-bat { color: #A074C4; }
+    .f-dir { color: #9D9D9D; }
+    .sb-footer { border-top: 1px solid #2B2B2B; }
+    .sb-acc {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #CCCCCC;
+      border-bottom: 1px solid #2B2B2B;
+    }
+
+    .main-col {
+      background: #181818;
+      padding: 4px 8px 6px 6px;
+      display: grid;
+      grid-template-rows: 410px 1fr;
+      gap: 6px;
+      height: 100%;
+      overflow: hidden;
+    }
+    .panel-card {
+      background: #1F1F1F;
+      border: 1px solid #2B2B2B;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .term-card {
+      background: #181818;
+      border: 1px solid #2B2B2B;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tabs {
+      background: #181818;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid #2B2B2B;
+    }
+    .tab {
+      background: #1F1F1F;
+      color: #FFFFFF;
+      padding: 0 18px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-top: 2px solid #007ACC;
+      border-right: 1px solid #2B2B2B;
+      font-family: "Inter", sans-serif;
+      font-size: 15px;
+    }
+    .breadcrumb {
+      background: #1F1F1F;
+      padding: 6px 22px;
+      font-size: 13px;
+      color: #9D9D9D;
+    }
+    .code-area {
+      padding: 12px 24px 16px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      line-height: 1.46;
+      color: #D4D4D4;
+    }
+    .code-line { display: flex; gap: 22px; }
+    .ln { width: 32px; text-align: right; color: #6E7681; user-select: none; flex-shrink: 0; }
+    .kw { color: #569CD6; }
+    .fn { color: #DCDCAA; }
+    .str { color: #CE9178; }
+
+    .term-tabs {
+      height: 38px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2B2B2B;
+      font-size: 13px;
+      color: #9D9D9D;
+    }
+    .term-tab-list { display: flex; align-items: center; gap: 22px; height: 100%; }
+    .term-tab { height: 100%; display: flex; align-items: center; }
+    .term-tab.active { color: #FFFFFF; border-bottom: 1.5px solid #007ACC; }
+    .term-tools { display: flex; align-items: center; gap: 14px; color: #CCCCCC; font-family: "JetBrains Mono", monospace; font-size: 13px; }
+    .term-body {
+      padding: 18px 26px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      line-height: 1.5;
+      color: #E5E7EB;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .prompt { color: #4ADE80; font-weight: 700; }
+    .cmd { color: #93C5FD; }
+    .ok { color: #4ADE80; font-weight: 700; }
+
+    .statusbar {
+      background: #181818;
+      border-top: 1px solid #2B2B2B;
+      color: #CCCCCC;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-right: 14px;
+      font-size: 13px;
+    }
+    .sb-left-bar { display: flex; align-items: center; gap: 14px; height: 100%; }
+    .remote-btn {
+      background: #007ACC;
+      color: #FFFFFF;
+      width: 42px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .sb-right-bar { display: flex; align-items: center; gap: 18px; }
+  </style>
+
+  <div id="root" data-composition-id="scene-analyze" data-width="1920" data-height="1080">
+    <div class="vscode-win">
+      <div class="titlebar" data-layout-ignore>
+        <div class="tb-left">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M17.5 2L7.5 11.2L3.5 8.1L2 9.1L5.8 12L2 14.9L3.5 15.9L7.5 12.8L17.5 22L22 19.8V4.2L17.5 2Z" fill="#007ACC"/>
+          </svg>
+          <div class="tb-menu">
+            <span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span><span>Run</span><span>Terminal</span><span>Help</span>
+          </div>
+        </div>
+        <div class="tb-center">
+          <span>&#8592;</span><span>&#8594;</span>
+          <div class="tb-search">&#128269; Innodata AI Hackathon</div>
+        </div>
+        <div class="tb-right">
+          <span>&#9635;</span><span>&#9645;</span><span>&#9647;</span>
+          <div class="win-btns"><span>&#8212;</span><span>&#9633;</span><span>&#10005;</span></div>
+        </div>
+      </div>
+
+      <div class="body-row">
+        <div class="activity-bar" data-layout-ignore>
+          <div class="act-group">
+            <div class="act-icon active">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="6" y1="8.5" x2="6" y2="15.5"/><path d="M18 8.5c0 4.5-12 2.5-12 7"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/></svg>
+            </div>
+          </div>
+          <div class="act-group">
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+            </div>
+            <div class="act-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1z"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar" data-layout-ignore>
+          <div class="sb-top">
+            <div class="sb-title"><span>EXPLORER</span><span>···</span></div>
+            <div class="sb-folder-hdr"><span>&#9662;</span><span>INNODATA AI HACKATHON</span></div>
+            <div class="sb-tree">
+              <div class="sb-row"><span class="f-badge f-dir">&#9662;</span><span>task_factory</span></div>
+              <div class="sb-row indent active"><span class="f-badge f-py">PY</span><span>repo_analyzer.py</span></div>
+              <div class="sb-row indent"><span class="f-badge f-py">PY</span><span>planner.py</span></div>
+              <div class="sb-row indent"><span class="f-badge f-py">PY</span><span>synthesizer.py</span></div>
+              <div class="sb-row indent"><span class="f-badge f-py">PY</span><span>verifier.py</span></div>
+              <div class="sb-row indent"><span class="f-badge f-py">PY</span><span>packager.py</span></div>
+              <div class="sb-row indent"><span class="f-badge f-py">PY</span><span>cli.py</span></div>
+              <div class="sb-row"><span class="f-badge f-dir">&#9656;</span><span>generated_tasks</span></div>
+              <div class="sb-row"><span class="f-badge f-dir">&#9656;</span><span>repos/click</span></div>
+              <div class="sb-row"><span class="f-badge f-dir">&#9656;</span><span>tests</span></div>
+              <div class="sb-row"><span class="f-badge f-bat">BAT</span><span>run_pipeline.bat</span></div>
+              <div class="sb-row"><span class="f-badge f-md">MD</span><span>README.md</span></div>
+            </div>
+          </div>
+          <div class="sb-footer">
+            <div class="sb-acc">&#9656; Outline</div>
+            <div class="sb-acc">&#9656; Timeline</div>
+          </div>
+        </div>
+
+        <div class="main-col">
+          <div class="panel-card">
+            <div class="tabs" data-layout-ignore>
+              <div class="tab"><span class="f-badge f-py">PY</span><span>repo_analyzer.py</span><span style="color:#858585;margin-left:8px;">&#215;</span></div>
+            </div>
+            <div class="breadcrumb" data-layout-ignore>task_factory &gt; repo_analyzer.py</div>
+            <div id="sa-code" class="clip code-area" data-start="0" data-duration="5.5">
+              <div class="code-line"><span class="ln" data-layout-ignore>41</span><span><span class="kw">def</span> <span class="fn">analyze_repository</span>(repo_path: Path, base_commit: <span class="kw">str</span> | <span class="kw">None</span> = <span class="kw">None</span>):</span></div>
+              <div class="code-line"><span class="ln" data-layout-ignore>42</span><span>&nbsp;&nbsp;&nbsp;&nbsp;resolved_commit = base_commit <span class="kw">or</span> _git_output(repo_path, <span class="str">"rev-parse"</span>, <span class="str">"HEAD"</span>)</span></div>
+              <div class="code-line"><span class="ln" data-layout-ignore>43</span><span>&nbsp;&nbsp;&nbsp;&nbsp;modules = [_summarize_python_file(p, repo_path) <span class="kw">for</span> p <span class="kw">in</span> py_root.rglob(<span class="str">"*.py"</span>)]</span></div>
+              <div class="code-line"><span class="ln" data-layout-ignore>44</span><span>&nbsp;&nbsp;&nbsp;&nbsp;collected_tests = _collect_pytest_nodeids(repo_path, py_bin)</span></div>
+              <div class="code-line"><span class="ln" data-layout-ignore>45</span><span>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">return</span> RepoAnalysis(base_commit=resolved_commit, modules=modules, collected_tests=collected_tests)</span></div>
+            </div>
+          </div>
+
+          <div class="term-card">
+            <div class="term-tabs" data-layout-ignore>
+              <div class="term-tab-list">
+                <span class="term-tab">Problems</span>
+                <span class="term-tab">Output</span>
+                <span class="term-tab">Debug Console</span>
+                <span class="term-tab active">Terminal</span>
+                <span class="term-tab">Ports</span>
+              </div>
+              <div class="term-tools">
+                <span>&gt;_ pwsh</span><span>+ &#9662;</span><span>&#128465;</span><span>···</span><span>&#8963;</span><span>&#215;</span>
+              </div>
+            </div>
+            <div class="term-body">
+              <div id="sa-cmd" class="clip" data-start="0" data-duration="5.5">
+                <span class="prompt">PS C:\...\Innodata AI Hackathon&gt;</span> <span class="cmd">.\run_pipeline.bat analyze</span>
+              </div>
+              <div id="sa-l1" class="clip" data-start="0.9" data-duration="4.6">
+                Repository: pallets/click (https://github.com/pallets/click)
+              </div>
+              <div id="sa-l2" class="clip" data-start="1.4" data-duration="4.1">
+                Package: click v8.5.1 (requires-python &gt;=3.10) | License: BSD-3-Clause
+              </div>
+              <div id="sa-l3" class="clip" data-start="2.0" data-duration="3.5">
+                Base commit: <span class="ok">cf19179e8e2fd54c601378cec9e0d21bb12b6fb1</span>
+              </div>
+              <div id="sa-l4" class="clip" data-start="2.6" data-duration="2.9">
+                Baseline collected regression tests: <span class="ok">2459 across 43 files</span> (17 source modules)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar" data-layout-ignore>
+        <div class="sb-left-bar">
+          <div class="remote-btn">&gt;&lt;</div>
+          <span>&#8855; 0 &#9888; 0</span>
+          <span>pallets/click @ 8.5.1</span>
+        </div>
+        <div class="sb-right-bar">
+          <span>Ln 41, Col 1</span>
+          <span>Spaces: 4</span>
+          <span>UTF-8</span>
+          <span>CRLF</span>
+          <span>Python 3.13.5 (.venv)</span>
+          <span>harbor==0.25.0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#sa-cmd", { opacity: 0.9 }, { opacity: 1, duration: 0.2 }, 0);
+    tl.fromTo("#sa-l1", { opacity: 0 }, { opacity: 1, duration: 0.12 }, 0.9);
+    tl.fromTo("#sa-l2", { opacity: 0 }, { opacity: 1, duration: 0.12 }, 1.4);
+    tl.fromTo("#sa-l3", { opacity: 0 }, { opacity: 1, duration: 0.12 }, 2.0);
+    tl.fromTo("#sa-l4", { opacity: 0 }, { opacity: 1, duration: 0.12 }, 2.6);
+    window.__timelines["scene-analyze"] = tl;
+  </script>
+</template>

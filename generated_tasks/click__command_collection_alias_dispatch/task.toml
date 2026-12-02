@@ -1,0 +1,26 @@
+schema_version = "1.4"
+
+[task]
+name = "innodata/click__command_collection_alias_dispatch"
+version = "1.0.0"
+description = "Extend CommandCollection to support registering command aliases and automatic namespace/group prefix mapping across its source multi-commands. This allows parent CommandCollections to resolve commands via custom alias dictionaries or prefix-scoped lookups without duplicating command definitions."
+keywords = ["python", "click", "core_commands", "feature-development"]
+
+[metadata]
+title = "CommandCollection Alias and Namespace Prefix Dispatch"
+repo = "pallets/click"
+repo_url = "https://github.com/pallets/click"
+base_commit = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+license = "BSD-3-Clause"
+subsystem = "core_commands"
+difficulty = "medium"
+category = "feature_development"
+
+[verifier]
+timeout_sec = 300.0
+
+[agent]
+timeout_sec = 900.0
+
+[environment]
+build_timeout_sec = 600.0

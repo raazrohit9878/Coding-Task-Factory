@@ -1,0 +1,26 @@
+schema_version = "1.4"
+
+[task]
+name = "innodata/click__parser_custom_option_prefix_mapping"
+version = "1.0.0"
+description = "Add support for specifying custom option prefix mappings or secondary option prefixes in the option parser layer so that commands can recognize alternative option prefixes (such as slash / prefixes or custom single-character prefixes alongside standard dashes)."
+keywords = ["python", "click", "parser", "feature-development"]
+
+[metadata]
+title = "Custom Option Prefix Mapping in Option Parser"
+repo = "pallets/click"
+repo_url = "https://github.com/pallets/click"
+base_commit = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+license = "BSD-3-Clause"
+subsystem = "parser"
+difficulty = "medium"
+category = "feature_development"
+
+[verifier]
+timeout_sec = 300.0
+
+[agent]
+timeout_sec = 900.0
+
+[environment]
+build_timeout_sec = 600.0

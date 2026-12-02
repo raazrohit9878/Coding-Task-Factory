@@ -1,0 +1,117 @@
+"""Validation evidence and metrics reporting."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from task_factory.verifier import VerifiedTask
+
+
+def write_validation_reports(
+    output_dir: Path,
+    *,
+    repo_slug: str,
+    base_commit: str,
+    verified_tasks: list[VerifiedTask],
+    task_dirs: list[Path],
+    llm_history: list[dict[str, str | float | bool]],
+) -> tuple[Path, Path]:
+    """Write machine-readable JSON and human-readable Markdown validation reports."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    generated_at = datetime.now(timezone.utc).isoformat()
+
+    records = []
+    for vt, tdir in zip(verified_tasks, task_dirs, strict=True):
+        records.append(
+            {
+                "task_id": tdir.name,
+                "task_dir": str(tdir),
+                "title": vt.planned.title,
+                "subsystem": vt.planned.subsystem,
+                "difficulty": vt.planned.difficulty,
+                "model_used": vt.model_used,
+                "repair_attempts": vt.repair_attempts,
+                "fail_to_pass_count": len(vt.fail_to_pass),
+                "pass_to_pass_count": len(vt.pass_to_pass),
+                "nop_reward": vt.nop_reward,
+                "nop_feature": {
+                    "passed": vt.nop_feature.passed,
+                    "failed": vt.nop_feature.failed,
+                    "errors": vt.nop_feature.errors,
+                    "total": vt.nop_feature.total,
+                },
+                "oracle_reward": vt.oracle_reward,
+                "oracle_feature": {
+                    "passed": vt.oracle_feature.passed,
+                    "failed": vt.oracle_feature.failed,
+                    "errors": vt.oracle_feature.errors,
+                    "total": vt.oracle_feature.total,
+                },
+                "oracle_regression": {
+                    "passed": vt.oracle_regression.passed,
+                    "failed": vt.oracle_regression.failed,
+                    "errors": vt.oracle_regression.errors,
+                    "skipped": vt.oracle_regression.skipped,
+                    "total": vt.oracle_regression.total,
+                },
+                "mutation_testing": asdict(vt.mutation),
+            }
+        )
+
+    json_path = output_dir / "validation_report.json"
+    json_path.write_text(
+        json.dumps(
+            {
+                "generated_at": generated_at,
+                "repo": repo_slug,
+                "base_commit": base_commit,
+                "tasks": records,
+                "llm_calls": llm_history,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    md_lines = [
+        "# Validation Evidence Report",
+        "",
+        f"- **Generated At (UTC):** `{generated_at}`",
+        f"- **Repository:** `{repo_slug}`",
+        f"- **Base Commit:** `{base_commit}`",
+        f"- **Tasks Generated & Verified:** `{len(records)}`",
+        "",
+        "## Task Validation Matrix",
+        "",
+        "| Task ID | Subsystem | Difficulty | `nop` Reward | `oracle` Reward | Feature Tests | Regression Suite | Mutation Kill Rate | Repairs |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+
+    for rec in records:
+        of = rec["oracle_feature"]
+        oreg = rec["oracle_regression"]
+        mut = rec["mutation_testing"]
+        mut_str = f"{mut['killed_mutants']}/{mut['total_mutants']} ({mut['kill_rate']:.0%})"
+        md_lines.append(
+            f"| `{rec['task_id']}` | {rec['subsystem']} | {rec['difficulty']} | "
+            f"`{rec['nop_reward']}` | `{rec['oracle_reward']}` | "
+            f"{of['passed']}/{of['total']} passed | "
+            f"{oreg['passed']} passed, {oreg['failed']} failed | "
+            f"{mut_str} | {rec['repair_attempts']} |"
+        )
+
+    md_lines.extend(["", "## Mutation Testing Details", ""])
+    for rec in records:
+        md_lines.append(f"### `{rec['task_id']}` ({rec['title']})")
+        for detail in rec["mutation_testing"]["details"]:
+            status = "KILLED" if detail["killed"] else "SURVIVED"
+            md_lines.append(f"- **[{status}]** `{detail['file']}` — {detail['mutation']}")
+        md_lines.append("")
+
+    md_path = output_dir / "VALIDATION_REPORT.md"
+    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+    return json_path, md_path

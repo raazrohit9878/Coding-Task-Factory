@@ -1,0 +1,8 @@
+[
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_string",
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_dl",
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_with_indentation",
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_multiline_string",
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_empty_dl",
+  "tests/test_feature_help_formatter_custom_section.py::test_help_formatter_custom_section_long_dl_rows"
+]

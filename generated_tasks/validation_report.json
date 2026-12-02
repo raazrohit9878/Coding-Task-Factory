@@ -1,0 +1,721 @@
+{
+  "generated_at": "2026-12-02T15:28:11.046230+00:00",
+  "repo": "pallets/click",
+  "base_commit": "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1",
+  "tasks": [
+    {
+      "task_id": "click__choice_case_insensitive_flag",
+      "task_dir": "C:\\Users\\pradi\\Desktop\\Innodata AI Hackathon\\generated_tasks\\click__choice_case_insensitive_flag",
+      "title": "Add case-insensitive matching option to Choice parameter type",
+      "subsystem": "types",
+      "difficulty": "easy",
+      "model_used": "resumed",
+      "repair_attempts": 0,
+      "fail_to_pass_count": 6,
+      "pass_to_pass_count": 2459,
+      "nop_reward": 0.0,
+      "nop_feature": {
+        "passed": 0,
+        "failed": 6,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_reward": 1.0,
+      "oracle_feature": {
+        "passed": 6,
+        "failed": 0,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_regression": {
+        "passed": 2350,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 109,
+        "total": 2459
+      },
+      "mutation_testing": {
+        "total_mutants": 4,
+        "killed_mutants": 4,
+        "survived_mutants": 0,
+        "kill_rate": 1.0,
+        "details": [
+          {
+            "file": "src/click/types.py",
+            "mutation": "Invert `if` condition at line 385",
+            "killed": true
+          },
+          {
+            "file": "src/click/types.py",
+            "mutation": "Flip boolean `True` -> `False` at line 381",
+            "killed": true
+          },
+          {
+            "file": "src/click/types.py",
+            "mutation": "Flip boolean `False` -> `True` at line 382",
+            "killed": true
+          },
+          {
+            "file": "src/click/types.py",
+            "mutation": "Flip boolean `False` -> `True` at line 386",
+            "killed": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "click__help_formatter_custom_section",
+      "task_dir": "C:\\Users\\pradi\\Desktop\\Innodata AI Hackathon\\generated_tasks\\click__help_formatter_custom_section",
+      "title": "Add custom section rendering support to HelpFormatter",
+      "subsystem": "formatting",
+      "difficulty": "easy",
+      "model_used": "gemini-3.5-flash-lite",
+      "repair_attempts": 2,
+      "fail_to_pass_count": 6,
+      "pass_to_pass_count": 2459,
+      "nop_reward": 0.0,
+      "nop_feature": {
+        "passed": 0,
+        "failed": 6,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_reward": 1.0,
+      "oracle_feature": {
+        "passed": 6,
+        "failed": 0,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_regression": {
+        "passed": 2350,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 109,
+        "total": 2459
+      },
+      "mutation_testing": {
+        "total_mutants": 2,
+        "killed_mutants": 2,
+        "survived_mutants": 0,
+        "kill_rate": 1.0,
+        "details": [
+          {
+            "file": "src/click/formatting.py",
+            "mutation": "Invert `if` condition at line 282",
+            "killed": true
+          },
+          {
+            "file": "src/click/formatting.py",
+            "mutation": "Invert `if` condition at line 286",
+            "killed": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "click__clirunner_env_file_loader",
+      "task_dir": "C:\\Users\\pradi\\Desktop\\Innodata AI Hackathon\\generated_tasks\\click__clirunner_env_file_loader",
+      "title": "Support loading .env files automatically in CliRunner",
+      "subsystem": "testing",
+      "difficulty": "medium",
+      "model_used": "gemini-3.5-flash-lite",
+      "repair_attempts": 0,
+      "fail_to_pass_count": 5,
+      "pass_to_pass_count": 2459,
+      "nop_reward": 0.0,
+      "nop_feature": {
+        "passed": 0,
+        "failed": 5,
+        "errors": 0,
+        "total": 5
+      },
+      "oracle_reward": 1.0,
+      "oracle_feature": {
+        "passed": 5,
+        "failed": 0,
+        "errors": 0,
+        "total": 5
+      },
+      "oracle_regression": {
+        "passed": 2350,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 109,
+        "total": 2459
+      },
+      "mutation_testing": {
+        "total_mutants": 4,
+        "killed_mutants": 4,
+        "survived_mutants": 0,
+        "kill_rate": 1.0,
+        "details": [
+          {
+            "file": "src/click/testing.py",
+            "mutation": "Force early `return None` at line 332",
+            "killed": true
+          },
+          {
+            "file": "src/click/testing.py",
+            "mutation": "Invert `if` condition at line 397",
+            "killed": true
+          },
+          {
+            "file": "src/click/testing.py",
+            "mutation": "Invert `if` condition at line 419",
+            "killed": true
+          },
+          {
+            "file": "src/click/testing.py",
+            "mutation": "Invert `if` condition at line 322",
+            "killed": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "click__parser_custom_option_prefix_mapping",
+      "task_dir": "C:\\Users\\pradi\\Desktop\\Innodata AI Hackathon\\generated_tasks\\click__parser_custom_option_prefix_mapping",
+      "title": "Custom Option Prefix Mapping in Option Parser",
+      "subsystem": "parser",
+      "difficulty": "medium",
+      "model_used": "gemini-3.5-flash-lite",
+      "repair_attempts": 1,
+      "fail_to_pass_count": 6,
+      "pass_to_pass_count": 2459,
+      "nop_reward": 0.0,
+      "nop_feature": {
+        "passed": 0,
+        "failed": 6,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_reward": 1.0,
+      "oracle_feature": {
+        "passed": 6,
+        "failed": 0,
+        "errors": 0,
+        "total": 6
+      },
+      "oracle_regression": {
+        "passed": 2350,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 109,
+        "total": 2459
+      },
+      "mutation_testing": {
+        "total_mutants": 4,
+        "killed_mutants": 4,
+        "survived_mutants": 0,
+        "kill_rate": 1.0,
+        "details": [
+          {
+            "file": "src/click/parser.py",
+            "mutation": "Invert `if` condition at line 268",
+            "killed": true
+          },
+          {
+            "file": "src/click/parser.py",
+            "mutation": "Flip comparison `IsNot` -> `Is` at line 268",
+            "killed": true
+          },
+          {
+            "file": "src/click/parser.py",
+            "mutation": "Invert `if` condition at line 352",
+            "killed": true
+          },
+          {
+            "file": "src/click/parser.py",
+            "mutation": "Invert `if` condition at line 348",
+            "killed": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "click__command_collection_alias_dispatch",
+      "task_dir": "C:\\Users\\pradi\\Desktop\\Innodata AI Hackathon\\generated_tasks\\click__command_collection_alias_dispatch",
+      "title": "CommandCollection Alias and Namespace Prefix Dispatch",
+      "subsystem": "core_commands",
+      "difficulty": "medium",
+      "model_used": "gemini-3.5-flash-lite",
+      "repair_attempts": 1,
+      "fail_to_pass_count": 5,
+      "pass_to_pass_count": 2459,
+      "nop_reward": 0.0,
+      "nop_feature": {
+        "passed": 0,
+        "failed": 5,
+        "errors": 0,
+        "total": 5
+      },
+      "oracle_reward": 1.0,
+      "oracle_feature": {
+        "passed": 5,
+        "failed": 0,
+        "errors": 0,
+        "total": 5
+      },
+      "oracle_regression": {
+        "passed": 2350,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 109,
+        "total": 2459
+      },
+      "mutation_testing": {
+        "total_mutants": 4,
+        "killed_mutants": 4,
+        "survived_mutants": 0,
+        "kill_rate": 1.0,
+        "details": [
+          {
+            "file": "src/click/core.py",
+            "mutation": "Invert `if` condition at line 2188",
+            "killed": true
+          },
+          {
+            "file": "src/click/core.py",
+            "mutation": "Invert `if` condition at line 2208",
+            "killed": true
+          },
+          {
+            "file": "src/click/core.py",
+            "mutation": "Invert ternary condition at line 2174",
+            "killed": true
+          },
+          {
+            "file": "src/click/core.py",
+            "mutation": "Invert ternary condition at line 2175",
+            "killed": true
+          }
+        ]
+      }
+    }
+  ],
+  "llm_calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 5.077,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.713,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.185,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.699,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.379,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.037,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.082,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 4.175,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.246,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 1.715,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 2,
+      "elapsed_sec": 2.986,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 6.626,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.517,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 3.206,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 3.884,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.219,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.244,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 8.905,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 9.031,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 6.642,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.684,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.151,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 6.404,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 8.329,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 6.776,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.994,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.81,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.273,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 8.532,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.45,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.419,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 10.297,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 8.74,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.726,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.599,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 8.768,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 9.129,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.587,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 9.421,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.208,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.998,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.734,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.241,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 3.377,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 1.576,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 5.336,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.645,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.931,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 5.192,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 7.048,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 3.357,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 3,
+      "elapsed_sec": 6.757,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 4.859,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 2.722,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "TaskPlanBatch",
+      "attempt": 1,
+      "elapsed_sec": 5.892,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 8.33,
+      "success": true
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 1,
+      "elapsed_sec": 2.832,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 2,
+      "elapsed_sec": 1.665,
+      "success": false,
+      "error": "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "schema": "SynthesizedTask",
+      "attempt": 3,
+      "elapsed_sec": 8.311,
+      "success": true
+    }
+  ]
+}

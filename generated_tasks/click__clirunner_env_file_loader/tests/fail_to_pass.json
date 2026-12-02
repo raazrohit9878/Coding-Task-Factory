@@ -1,0 +1,7 @@
+[
+  "tests/test_feature_clirunner_env_file_loader.py::test_runner_env_file_init",
+  "tests/test_feature_clirunner_env_file_loader.py::test_runner_env_file_invoke",
+  "tests/test_feature_clirunner_env_file_loader.py::test_runner_env_file_precedence",
+  "tests/test_feature_clirunner_env_file_loader.py::test_runner_env_file_parsing_features",
+  "tests/test_feature_clirunner_env_file_loader.py::test_runner_env_file_not_found"
+]

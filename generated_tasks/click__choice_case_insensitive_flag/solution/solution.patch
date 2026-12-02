@@ -1,0 +1,37 @@
+diff --git a/src/click/types.py b/src/click/types.py
+index b6e98a9..3773254 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -352,6 +352,8 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+ 
+     :param case_sensitive: Set to false to make choices case
+         insensitive. Defaults to true.
++    :param case_insensitive: Set to true to make choices case
++        insensitive.
+ 
+     .. versionchanged:: 8.4.0
+         Now generic in the choice value type. Parameterize with the type of
+@@ -371,12 +373,21 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+ 
+     choices: tuple[_ValueT_co, ...]
+     case_sensitive: bool
++    case_insensitive: bool
+ 
+     def __init__(
+-        self, choices: cabc.Iterable[_ValueT_co], case_sensitive: bool = True
++        self,
++        choices: cabc.Iterable[_ValueT_co],
++        case_sensitive: bool = True,
++        case_insensitive: bool = False,
+     ) -> None:
+         self.choices = tuple(choices)
+-        self.case_sensitive = case_sensitive
++        if case_insensitive:
++            self.case_sensitive = False
++            self.case_insensitive = True
++        else:
++            self.case_sensitive = case_sensitive
++            self.case_insensitive = not case_sensitive
+ 
+     def to_info_dict(self) -> ChoiceInfoDict[_ValueT_co]:
+         return {

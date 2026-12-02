@@ -1,0 +1,74 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..6619ef9 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2147,6 +2147,8 @@ class CommandCollection(Group):
+ 
+     :param name: The name of the group command.
+     :param sources: A list of :class:`Group` objects to look up commands from.
++    :param aliases: A dictionary mapping alias names to target command names.
++    :param prefix_map: A dictionary mapping prefix strings to specific source groups.
+     :param kwargs: Other arguments passed to :class:`Group`.
+ 
+     .. versionchanged:: 8.2
+@@ -2155,16 +2157,22 @@ class CommandCollection(Group):
+     """
+ 
+     sources: list[Group]
++    aliases: dict[str, str]
++    prefix_map: dict[str, Group]
+ 
+     def __init__(
+         self,
+         name: str | None = None,
+         sources: list[Group] | None = None,
++        aliases: cabc.Mapping[str, str] | None = None,
++        prefix_map: cabc.Mapping[str, Group] | None = None,
+         **kwargs: t.Any,
+     ) -> None:
+         super().__init__(name, **kwargs)
+         #: The list of registered groups.
+         self.sources = sources or []
++        self.aliases = dict(aliases) if aliases else {}
++        self.prefix_map = dict(prefix_map) if prefix_map else {}
+ 
+     def add_source(self, group: Group) -> None:
+         """Add a group as a source of commands."""
+@@ -2176,6 +2184,17 @@ class CommandCollection(Group):
+         if rv is not None:
+             return rv
+ 
++        # Check prefix mapping if configured
++        if self.prefix_map:
++            for prefix, source in self.prefix_map.items():
++                if cmd_name.startswith(prefix):
++                    actual_name = cmd_name[len(prefix):]
++                    rv = source.get_command(ctx, actual_name)
++                    if rv is not None:
++                        if self.chain:
++                            _check_nested_chain(self, cmd_name, rv)
++                        return rv
++
+         for source in self.sources:
+             rv = source.get_command(ctx, cmd_name)
+ 
+@@ -2185,6 +2204,11 @@ class CommandCollection(Group):
+ 
+                 return rv
+ 
++        # Check aliases
++        if cmd_name in self.aliases:
++            target_name = self.aliases[cmd_name]
++            return self.get_command(ctx, target_name)
++
+         return None
+ 
+     def list_commands(self, ctx: Context) -> list[str]:
+@@ -2193,6 +2217,7 @@ class CommandCollection(Group):
+         for source in self.sources:
+             rv.update(source.list_commands(ctx))
+ 
++        rv.update(self.aliases.keys())
+         return sorted(rv)
+ 
+ 
