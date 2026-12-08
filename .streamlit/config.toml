@@ -1,0 +1,78 @@
+[theme]
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "6px"
+buttonRadius = "6px"
+font = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+codeFontSize = "0.875rem"
+baseFontSize = 14
+baseFontWeight = 400
+headingFontSizes = ["32px", "24px", "20px", "17px", "15px", "13px"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+linkUnderline = false
+paddingTop = "1.5rem"
+paddingBottom = "2rem"
+
+[theme.light]
+primaryColor = "#007ACC"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+codeBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+linkColor = "#0369A1"
+borderColor = "#CBD5E1"
+codeTextColor = "#0F172A"
+grayColor = "#64748B"
+blueColor = "#007ACC"
+greenColor = "#16A34A"
+redColor = "#DC2626"
+yellowColor = "#CA8A04"
+orangeColor = "#E86F2C"
+violetColor = "#7C3AED"
+chartCategoricalColors = ["#007ACC", "#16A34A", "#E86F2C", "#0F172A", "#7C3AED", "#0EA5E9", "#64748B"]
+dataframeBorderColor = "#CBD5E1"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+
+[theme.dark]
+primaryColor = "#38BDF8"
+backgroundColor = "#0F1419"
+secondaryBackgroundColor = "#181F26"
+codeBackgroundColor = "#1E252D"
+textColor = "#E5E7EB"
+linkColor = "#60A5FA"
+borderColor = "#2D3748"
+codeTextColor = "#E5E7EB"
+grayColor = "#94A3B8"
+blueColor = "#38BDF8"
+greenColor = "#4ADE80"
+redColor = "#F87171"
+yellowColor = "#FACC15"
+orangeColor = "#FB923C"
+violetColor = "#A78BFA"
+chartCategoricalColors = ["#38BDF8", "#4ADE80", "#FB923C", "#93C5FD", "#A78BFA", "#FACC15", "#94A3B8"]
+dataframeBorderColor = "#2D3748"
+dataframeHeaderBackgroundColor = "#181F26"
+dataframeHeaderTextColor = "#F1F5F9"
+
+[theme.light.sidebar]
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#F1F5F9"
+codeBackgroundColor = "#E2E8F0"
+textColor = "#0F172A"
+borderColor = "#CBD5E1"
+primaryColor = "#007ACC"
+linkColor = "#0369A1"
+dataframeHeaderBackgroundColor = "#E2E8F0"
+dataframeBorderColor = "#CBD5E1"
+
+[theme.dark.sidebar]
+backgroundColor = "#141A21"
+secondaryBackgroundColor = "#1E252D"
+codeBackgroundColor = "#252E38"
+textColor = "#E5E7EB"
+borderColor = "#2D3748"
+primaryColor = "#38BDF8"
+linkColor = "#60A5FA"
+dataframeHeaderBackgroundColor = "#1E252D"
+dataframeBorderColor = "#2D3748"
