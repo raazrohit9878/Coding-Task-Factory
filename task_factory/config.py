@@ -13,6 +13,19 @@ DEFAULT_MODEL_CHAIN: tuple[str, ...] = (
     "gemini-3.5-flash",
 )
 
+DEFAULT_SOLVER_MODEL_CHAIN: tuple[str, ...] = (
+    "gemini-3.7-flash",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+)
+
+DEFAULT_JUDGE_MODEL_CHAIN: tuple[str, ...] = (
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+)
+
 DEFAULT_PYTHON_VERSION = "3.12"
 DEFAULT_MAX_REPO_MB = 500
 DEFAULT_MAX_BASELINE_RUNTIME_SEC = 300
@@ -33,6 +46,13 @@ class FactoryConfig:
     max_repair_attempts: int = 3
     max_mutants_per_task: int = 4
     model_chain: list[str] = field(default_factory=lambda: list(DEFAULT_MODEL_CHAIN))
+    solver_model_chain: list[str] = field(default_factory=lambda: list(DEFAULT_SOLVER_MODEL_CHAIN))
+    judge_model_chain: list[str] = field(default_factory=lambda: list(DEFAULT_JUDGE_MODEL_CHAIN))
+    solver_attempts: int = 3
+    enable_blind_solver: bool = True
+    enable_spec_judge: bool = True
+    pinned_model: str | None = None
+    allow_fallback: bool = True
     run_full_regression_during_verify: bool = True
     python_executable: Path | None = None
     python_version: str = DEFAULT_PYTHON_VERSION

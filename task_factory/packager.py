@@ -159,7 +159,17 @@ def _build_task_toml(config: FactoryConfig, verified: VerifiedTask, base_commit:
     description = verified.planned.feature_summary.replace('"', '\\"').replace("\n", " ")
     title = verified.planned.title.replace('"', '\\"')
     install_escaped = config.install_command.replace('"', '\\"')
+    measured_difficulty = verified.measured_difficulty or verified.planned.difficulty
     keywords = json.dumps(["python", repo_name, verified.planned.subsystem, "feature-development"])
+    extra_meta = [f'generator_model = "{verified.model_used}"']
+    if verified.gate_eval is not None:
+        if verified.gate_eval.blind_solver_pass_rate is not None:
+            extra_meta.append(f"blind_solver_pass_rate = {verified.gate_eval.blind_solver_pass_rate}")
+        if verified.gate_eval.blind_solver_model:
+            extra_meta.append(f'blind_solver_model = "{verified.gate_eval.blind_solver_model}"')
+        if verified.gate_eval.judge_model:
+            extra_meta.append(f'judge_model = "{verified.gate_eval.judge_model}"')
+    extra_block = "\n".join(extra_meta)
     return (
         'schema_version = "1.4"\n\n'
         "[task]\n"
@@ -174,10 +184,11 @@ def _build_task_toml(config: FactoryConfig, verified: VerifiedTask, base_commit:
         f'base_commit = "{base_commit}"\n'
         f'license = "{config.repo_license}"\n'
         f'subsystem = "{verified.planned.subsystem}"\n'
-        f'difficulty = "{verified.planned.difficulty}"\n'
+        f'difficulty = "{measured_difficulty}"\n'
         f'python_version = "{config.python_version}"\n'
         f'install_command = "{install_escaped}"\n'
         f'test_runner = "{config.test_runner}"\n'
+        f"{extra_block}\n"
         'category = "feature_development"\n\n'
         "[verifier]\n"
         "timeout_sec = 300.0\n\n"

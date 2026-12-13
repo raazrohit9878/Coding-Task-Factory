@@ -15,9 +15,11 @@ from rich.console import Console
 from rich.table import Table
 
 from task_factory.config import (
+    DEFAULT_JUDGE_MODEL_CHAIN,
     DEFAULT_MAX_BASELINE_RUNTIME_SEC,
     DEFAULT_MAX_REPO_MB,
     DEFAULT_MODEL_CHAIN,
+    DEFAULT_SOLVER_MODEL_CHAIN,
     FactoryConfig,
 )
 from task_factory.llm import GeminiClient
@@ -124,6 +126,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
     py_exe = _resolve_python(args.python)
     repo_path, resolved_commit, repo_slug, repo_url, repo_name, output_dir = _resolve_repo_target(args)
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else list(DEFAULT_MODEL_CHAIN)
+    solver_models = (
+        [m.strip() for m in args.solver_models.split(",") if m.strip()]
+        if getattr(args, "solver_models", None)
+        else list(DEFAULT_SOLVER_MODEL_CHAIN)
+    )
+    judge_models = (
+        [m.strip() for m in args.judge_models.split(",") if m.strip()]
+        if getattr(args, "judge_models", None)
+        else list(DEFAULT_JUDGE_MODEL_CHAIN)
+    )
 
     console.rule("[bold blue]Step 1: Repository & Environment Analysis")
     analysis: RepoAnalysis = analyze_repository(
@@ -145,6 +157,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
         max_repair_attempts=args.max_repairs,
         max_mutants_per_task=args.max_mutants,
         model_chain=models,
+        solver_model_chain=solver_models,
+        judge_model_chain=judge_models,
+        solver_attempts=args.solver_attempts,
+        enable_blind_solver=not args.skip_blind_solver,
+        enable_spec_judge=not args.skip_spec_judge,
+        pinned_model=args.pin_model,
+        allow_fallback=not args.no_fallback,
         run_full_regression_during_verify=not args.fast_regression,
         python_executable=py_exe,
         python_version=analysis.environment.python_version,
@@ -176,7 +195,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
         f"skipped={baseline_summary.skipped} (excluded={len(allowed_failures)})"
     )
 
-    llm = GeminiClient(cfg.model_chain)
+    llm = GeminiClient(
+        cfg.model_chain,
+        pinned_model=cfg.pinned_model,
+        allow_fallback=cfg.allow_fallback,
+    )
+    solver_llm = GeminiClient(cfg.solver_model_chain, allow_fallback=cfg.allow_fallback)
+    judge_llm = GeminiClient(cfg.judge_model_chain, allow_fallback=cfg.allow_fallback)
     prefix = f"{cfg.repo_name}__"
 
     if cfg.output_dir.exists() and args.clean:
@@ -331,6 +356,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 env_spec=analysis.environment,
                 allowed_failures=allowed_failures,
                 timeout_sec=cfg.max_baseline_runtime_sec,
+                judge_llm=judge_llm,
+                solver_llm=solver_llm,
+                judge_models=cfg.judge_model_chain,
+                solver_models=cfg.solver_model_chain,
+                solver_attempts=cfg.solver_attempts,
+                enable_spec_judge=cfg.enable_spec_judge,
+                enable_blind_solver=cfg.enable_blind_solver,
+                allow_fallback=cfg.allow_fallback,
             )
             task_dir, _ = package_harbor_task(
                 cfg, vt, analysis.base_commit, allowed_failures=allowed_failures
@@ -373,7 +406,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         base_commit=analysis.base_commit,
         verified_tasks=verified_tasks,
         task_dirs=task_dirs,
-        llm_history=llm.call_history,
+        llm_history=llm.call_history + judge_llm.call_history + solver_llm.call_history,
     )
     finished_at = datetime.now(timezone.utc).isoformat()
     manifest_path = write_run_manifest(
@@ -385,7 +418,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
         install_command=cfg.install_command,
         test_runner=cfg.test_runner,
         test_paths=cfg.test_paths,
-        models={"chain": cfg.model_chain, "used": sorted({vt.model_used for vt in verified_tasks})},
+        models={
+            "chain": cfg.model_chain,
+            "solver_chain": cfg.solver_model_chain,
+            "judge_chain": cfg.judge_model_chain,
+            "pinned_model": cfg.pinned_model,
+            "allow_fallback": cfg.allow_fallback,
+            "used": sorted({vt.model_used for vt in verified_tasks}),
+        },
         limits={
             "max_repo_mb": cfg.max_repo_mb,
             "max_baseline_runtime_sec": cfg.max_baseline_runtime_sec,
@@ -559,6 +599,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--max-mutants", type=int, default=4)
     p_gen.add_argument("--max-suite-runtime", type=int, default=DEFAULT_MAX_BASELINE_RUNTIME_SEC)
     p_gen.add_argument("--models", default=",".join(DEFAULT_MODEL_CHAIN))
+    p_gen.add_argument("--solver-models", default=",".join(DEFAULT_SOLVER_MODEL_CHAIN))
+    p_gen.add_argument("--judge-models", default=",".join(DEFAULT_JUDGE_MODEL_CHAIN))
+    p_gen.add_argument("--solver-attempts", type=int, default=3, help="Number of blind-solver tries per task (N).")
+    p_gen.add_argument("--pin-model", default=None, help="Pin a specific Gemini model for generation.")
+    p_gen.add_argument("--no-fallback", action="store_true", help="Disallow falling back to secondary models.")
+    p_gen.add_argument("--skip-blind-solver", action="store_true", help="Disable the blind-solver gate.")
+    p_gen.add_argument("--skip-spec-judge", action="store_true", help="Disable the LLM spec-coverage & overfit judge.")
     p_gen.add_argument("--fast-regression", action="store_true", help="Run targeted reference regression tests during repair loops.")
     p_gen.add_argument("--allow-baseline-failures", action="store_true", help="Record baseline failures and exclude from pass_to_pass instead of aborting.")
     mode_group = p_gen.add_mutually_exclusive_group()

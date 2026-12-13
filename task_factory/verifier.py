@@ -12,6 +12,13 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from task_factory.config import DEFAULT_JUDGE_MODEL_CHAIN, DEFAULT_SOLVER_MODEL_CHAIN
+from task_factory.gates import (
+    GateEvaluation,
+    evaluate_spec_and_overfit,
+    measure_difficulty,
+    run_blind_solver_gate,
+)
 from task_factory.llm import GeminiClient
 from task_factory.planner import PlannedTask
 from task_factory.repo_analyzer import EnvironmentSpec
@@ -68,6 +75,9 @@ class VerifiedTask:
     mutation: MutationReport
     repair_attempts: int
     model_used: str
+    gate_eval: GateEvaluation | None = None
+    models_by_stage: dict[str, str] = field(default_factory=dict)
+    measured_difficulty: str = ""
 
     @property
     def nop_reward(self) -> float:
@@ -514,8 +524,16 @@ def synthesize_and_verify_task(
     env_spec: EnvironmentSpec | None = None,
     allowed_failures: list[str] | None = None,
     timeout_sec: int = 300,
+    judge_llm: GeminiClient | None = None,
+    solver_llm: GeminiClient | None = None,
+    judge_models: list[str] | None = None,
+    solver_models: list[str] | None = None,
+    solver_attempts: int = 3,
+    enable_spec_judge: bool = True,
+    enable_blind_solver: bool = True,
+    allow_fallback: bool = True,
 ) -> VerifiedTask:
-    """Synthesize a task and enforce nop, oracle, regression, and mutation checks."""
+    """Synthesize a task and enforce nop, oracle, regression, mutation, judge, and blind-solver gates."""
     synthesized, model_used = synthesize_task(llm, repo_path, planned)
     test_root = env_spec.test_paths[0] if (env_spec and env_spec.test_paths) else "tests"
     feature_test_rel = (
@@ -698,8 +716,107 @@ def synthesize_and_verify_task(
                 env_spec=env_spec,
             )
 
+            # 7. Independent Spec-Coverage & Overfit Judge (distinct model from generator)
+            j_client = judge_llm or llm
+            j_models = judge_models or list(DEFAULT_JUDGE_MODEL_CHAIN)
+            spec_passed = True
+            overfit_passed = True
+            untraced: list[str] = []
+            overfit_items: list[str] = []
+            judge_used = ""
+            judge_summary = ""
+            if enable_spec_judge:
+                print("    [Verify] Running independent spec-coverage & overfit judge...", flush=True)
+                judgment, judge_used = evaluate_spec_and_overfit(
+                    j_client,
+                    instruction_md=synthesized.instruction_md,
+                    test_code=synthesized.test_code,
+                    generator_model=model_used,
+                    judge_models=j_models,
+                    allow_fallback=allow_fallback,
+                )
+                spec_passed = len(judgment.untraced_assertions) == 0
+                overfit_passed = len(judgment.overfit_findings) == 0
+                untraced = judgment.untraced_assertions
+                overfit_items = judgment.overfit_findings
+                judge_summary = judgment.summary
+                if not judgment.passed:
+                    last_failure_stage = "spec_coverage_or_overfit"
+                    last_failure_output = (
+                        f"Spec coverage untraced assertions: {untraced}\n"
+                        f"Overfit findings: {overfit_items}\n"
+                        f"Summary: {judge_summary}\n"
+                        "Update instruction.md so every tested behavior is explicitly specified, "
+                        "and remove assertions depending on undocumented private names or exact error strings."
+                    )
+                    continue
+
+            # 8. Blind Solver Gate (separate model/agent sees ONLY instruction.md + baseline repo)
+            s_client = solver_llm or llm
+            s_models = solver_models or list(DEFAULT_SOLVER_MODEL_CHAIN)
+            bs_attempts = 0
+            bs_passes = 0
+            bs_rate: float | None = None
+            bs_model = ""
+            bs_details: list[dict[str, str | bool]] = []
+            if enable_blind_solver:
+                print(f"    [Verify] Running blind solver gate ({solver_attempts} attempts)...", flush=True)
+                bs_attempts, bs_passes, bs_rate, bs_model, bs_details = run_blind_solver_gate(
+                    s_client,
+                    repo_path=repo_path,
+                    base_commit=base_commit,
+                    instruction_md=synthesized.instruction_md,
+                    target_files=planned.target_files,
+                    feature_test_rel=feature_test_rel,
+                    test_code=synthesized.test_code,
+                    python_exe=python_exe,
+                    env_spec=env_spec,
+                    allowed_failures=allowed_failures,
+                    generator_model=model_used,
+                    solver_models=s_models,
+                    attempts=solver_attempts,
+                    allow_fallback=allow_fallback,
+                    timeout_sec=timeout_sec,
+                )
+                if bs_passes == 0:
+                    last_failure_stage = "blind_solver_unsolvable"
+                    last_failure_output = (
+                        f"Blind solver failed all {bs_attempts}/{bs_attempts} attempts from instruction.md alone. "
+                        f"Details: {bs_details}. Make instruction.md clearer with exact signatures, types, and edge cases."
+                    )
+                    continue
+                if bs_attempts >= 2 and bs_passes == bs_attempts:
+                    last_failure_stage = "blind_solver_trivial"
+                    last_failure_output = (
+                        f"Blind solver passed {bs_passes}/{bs_attempts} (100%) attempts trivially. "
+                        "Deepen behavioral requirements and edge-case coverage."
+                    )
+                    continue
+
+            measured_diff = measure_difficulty(bs_rate, planned.difficulty)
+            final_planned = planned.model_copy(update={"difficulty": measured_diff})
+            gate_eval = GateEvaluation(
+                spec_coverage_passed=spec_passed,
+                overfit_passed=overfit_passed,
+                untraced_assertions=untraced,
+                overfit_findings=overfit_items,
+                judge_model=judge_used,
+                judge_summary=judge_summary,
+                blind_solver_attempts=bs_attempts,
+                blind_solver_passes=bs_passes,
+                blind_solver_pass_rate=bs_rate,
+                blind_solver_model=bs_model,
+                measured_difficulty=measured_diff,
+                blind_solver_details=bs_details,
+            )
+            models_by_stage = {"synthesizer": model_used}
+            if judge_used:
+                models_by_stage["judge"] = judge_used
+            if bs_model:
+                models_by_stage["blind_solver"] = bs_model
+
             return VerifiedTask(
-                planned=planned,
+                planned=final_planned,
                 synthesized=synthesized,
                 solution_patch=patch_text,
                 fail_to_pass=fail_to_pass,
@@ -711,6 +828,9 @@ def synthesize_and_verify_task(
                 mutation=mutation,
                 repair_attempts=attempt,
                 model_used=model_used,
+                gate_eval=gate_eval,
+                models_by_stage=models_by_stage,
+                measured_difficulty=measured_diff,
             )
 
     raise RuntimeError(

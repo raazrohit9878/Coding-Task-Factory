@@ -71,14 +71,16 @@ def write_validation_reports(
 
     records = []
     for vt, tdir in zip(verified_tasks, task_dirs, strict=True):
+        diff_value = vt.measured_difficulty or vt.planned.difficulty
         records.append(
             {
                 "task_id": tdir.name,
                 "task_dir": str(tdir),
                 "title": vt.planned.title,
                 "subsystem": vt.planned.subsystem,
-                "difficulty": vt.planned.difficulty,
+                "difficulty": diff_value,
                 "model_used": vt.model_used,
+                "models_by_stage": vt.models_by_stage,
                 "repair_attempts": vt.repair_attempts,
                 "fail_to_pass_count": len(vt.fail_to_pass),
                 "pass_to_pass_count": len(vt.pass_to_pass),
@@ -104,6 +106,7 @@ def write_validation_reports(
                     "total": vt.oracle_regression.total,
                 },
                 "mutation_testing": asdict(vt.mutation),
+                "verification_gates": asdict(vt.gate_eval) if vt.gate_eval is not None else None,
             }
         )
 
@@ -133,8 +136,8 @@ def write_validation_reports(
         "",
         "## Task Validation Matrix",
         "",
-        "| Task ID | Subsystem | Difficulty | `nop` Reward | `oracle` Reward | Feature Tests | Regression Suite | Mutation Kill Rate | Repairs |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Task ID | Subsystem | Measured Difficulty | `nop` | `oracle` | Feature Tests | Regression Suite | Mutation Kill | Blind Solver | Spec & Overfit | Repairs |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
 
     for rec in records:
@@ -142,12 +145,22 @@ def write_validation_reports(
         oreg = rec["oracle_regression"]
         mut = rec["mutation_testing"]
         mut_str = f"{mut['killed_mutants']}/{mut['total_mutants']} ({mut['kill_rate']:.0%})"
+        vg = rec.get("verification_gates") or {}
+        if vg and vg.get("blind_solver_attempts", 0) > 0:
+            bs_str = f"{vg['blind_solver_passes']}/{vg['blind_solver_attempts']} ({vg['blind_solver_pass_rate']:.0%})"
+        else:
+            bs_str = "n/a"
+        judge_str = (
+            "PASS"
+            if (not vg or (vg.get("spec_coverage_passed", True) and vg.get("overfit_passed", True)))
+            else "FLAGGED"
+        )
         md_lines.append(
             f"| `{rec['task_id']}` | {rec['subsystem']} | {rec['difficulty']} | "
             f"`{rec['nop_reward']}` | `{rec['oracle_reward']}` | "
             f"{of['passed']}/{of['total']} passed | "
             f"{oreg['passed']} passed, {oreg['failed']} failed | "
-            f"{mut_str} | {rec['repair_attempts']} |"
+            f"{mut_str} | {bs_str} | {judge_str} | {rec['repair_attempts']} |"
         )
 
     md_lines.extend(["", "## Mutation Testing Details", ""])
