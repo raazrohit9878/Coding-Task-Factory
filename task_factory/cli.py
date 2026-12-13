@@ -24,7 +24,7 @@ from task_factory.config import (
     FactoryConfig,
 )
 from task_factory.doctor import print_doctor_report, run_doctor_checks
-from task_factory.llm import GeminiClient
+from task_factory.llm import GeminiClient, LLMGenerationError
 from task_factory.packager import package_harbor_task
 from task_factory.planner import PlannedTask, plan_feature_tasks
 from task_factory.repo_analyzer import (
@@ -401,16 +401,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
             if replacements_left > 0:
                 replacements_left -= 1
                 console.print("  [cyan]Planning replacement feature task...[/cyan]")
-                replacement, _ = plan_feature_tasks(
-                    llm,
-                    analysis,
-                    num_tasks=1,
-                    exclude_slugs=used_slugs | {t.task_slug for t in queue},
-                    exclude_subsystems=used_subsystems | {t.subsystem.lower() for t in queue},
-                )
-                queue.extend(replacement)
+                try:
+                    replacement, _ = plan_feature_tasks(
+                        llm,
+                        analysis,
+                        num_tasks=1,
+                        exclude_slugs=used_slugs | {t.task_slug for t in queue},
+                        exclude_subsystems=used_subsystems | {t.subsystem.lower() for t in queue},
+                    )
+                    queue.extend(replacement)
+                except Exception as plan_exc:
+                    console.print(f"  [yellow]Replacement planner failed: {plan_exc}[/yellow]")
                 continue
-            raise
+            break
 
         used_slugs.add(planned.task_slug)
         used_subsystems.add(planned.subsystem.lower())
@@ -423,8 +426,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             f"| repairs={vt.repair_attempts}"
         )
 
+    if not verified_tasks:
+        raise RuntimeError(f"Generated 0/{cfg.num_tasks} verified tasks for {analysis.repo_slug}.")
     if len(verified_tasks) < cfg.num_tasks:
-        raise RuntimeError(f"Generated only {len(verified_tasks)}/{cfg.num_tasks} verified tasks.")
+        console.print(
+            f"[yellow][WARNING] Generated {len(verified_tasks)}/{cfg.num_tasks} verified tasks; writing reports for verified subset.[/yellow]"
+        )
 
     json_report, md_report = write_validation_reports(
         cfg.output_dir,
@@ -686,8 +693,10 @@ def main(argv: list[str] | None = None) -> int:
         UnsupportedRepositoryError,
         BaselineGateError,
         PathEscapeError,
+        LLMGenerationError,
         FileNotFoundError,
         ValueError,
+        RuntimeError,
     ) as exc:
         if os.getenv("TASK_FACTORY_DEBUG", "").strip() == "1":
             raise

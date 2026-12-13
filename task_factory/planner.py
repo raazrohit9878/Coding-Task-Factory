@@ -150,6 +150,12 @@ def plan_feature_tasks(
             f"\nDo NOT reuse these already-used slugs: {sorted(exclude_slugs or set())}\n"
             f"Do NOT reuse these already-covered subsystems: {sorted(exclude_subsystems or set())}\n"
         )
+    js_hint = (
+        "- For JavaScript/React repositories using `node --test`, prefer pure `.js`/`.mjs` business-logic, "
+        "API, helper, or service modules over `.jsx` UI components unless a bundler is configured.\n"
+        if analysis.environment.language in {"javascript", "typescript", "web"}
+        else ""
+    )
     base_prompt = (
         f"Analyze the {analysis.environment.language} repository below and design exactly {num_tasks} distinct, "
         f"realistic feature-development tasks across {num_tasks} different subsystems.\n\n"
@@ -157,9 +163,10 @@ def plan_feature_tasks(
         "Requirements:\n"
         "- Target clearly different areas of the codebase.\n"
         "- Prefer focused modules or targeted methods so edits are clean and deterministic.\n"
+        f"{js_hint}"
         "- Make each feature concrete and deterministic so an engineer can write "
         f"an exact specification and comprehensive automated tests ({analysis.environment.test_runner}).\n"
-        "- Ensure existing tests continue passing unchanged.\n"
+        "- Ensure existing tests continue passing unchanged (new behaviors MUST be opt-in or separate exports).\n"
         f"{excluded_note}"
     )
 

@@ -792,7 +792,11 @@ def synthesize_and_verify_task(
 
             if oracle_regression.failed > 0 or oracle_regression.errors > 0:
                 last_failure_stage = "oracle_regression_failure"
-                last_failure_output = oracle_regression.output
+                failed_list = ", ".join(oracle_regression.failing_nodeids[:6]) or "unknown"
+                last_failure_output = (
+                    f"Existing regression tests broken (failed={oracle_regression.failed}, errors={oracle_regression.errors}): "
+                    f"{failed_list}\n{oracle_regression.output}"
+                )
                 continue
 
             # 6. Mutation testing on patched lines

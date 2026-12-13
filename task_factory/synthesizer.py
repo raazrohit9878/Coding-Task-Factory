@@ -55,7 +55,7 @@ Strict constraints:
    - Mention backward-compatibility expectations so existing tests remain unaffected.
 2. edits:
    - Every `search` string MUST appear verbatim (character-for-character, including indentation) in the provided file content and be unique enough to match once.
-   - Keep edits clean, minimal, well-typed, and idiomatic in the repository's programming language and coding style.
+   - Keep edits clean, minimal, well-typed, and strictly backward-compatible: new behaviors on existing functions MUST be opt-in (new optional flags disabled by default or new exported functions) so zero existing tests break.
    - Do NOT modify any existing test files in `edits`.
 3. test_code:
    - Follow the exact language test harness instructions provided in the user prompt.
@@ -117,10 +117,17 @@ def _language_instructions(env_spec: EnvironmentSpec | None, task: PlannedTask) 
     lang = env_spec.language if env_spec else "python"
     profile = get_language_profile(lang)
     test_rel = feature_test_relpath(env_spec, task.task_slug)
+    extra = ""
+    if lang in {"javascript", "typescript", "web"}:
+        extra = (
+            "JS/Node Constraint: Import pure `.js`/`.mjs` modules cleanly with relative paths (`../src/...`, `../api/...`). "
+            "Do NOT raw-import `.jsx`/`.tsx` files in `node --test` unless bundled with `esbuild`.\n"
+        )
     return (
         f"Language: {profile.display_name} ({lang})\n"
         f"Feature Test File Path: {test_rel}\n"
         f"Test Harness Convention: {profile.syntax_hint}\n"
+        f"{extra}"
     )
 
 
@@ -180,8 +187,10 @@ def repair_task(
         "1. Every FileEdit.search matches verbatim in the target file below.\n"
         "2. Against the UNMODIFIED repo, ALL tests in test_code FAIL (0 passed).\n"
         "3. Against the PATCHED repo, ALL tests in test_code PASS AND all existing repository tests PASS.\n"
-        "4. Preserve passing tests and only adjust the broken test assertion or implementation line shown in Failure Output.\n"
-        "5. instruction_md stays completely consistent with the implementation and tests.\n\n"
+        "4. If Failure Stage is `oracle_regression_failure`, your edit broke an existing test by altering default behavior "
+        "(e.g., global caching/state or changed default return values). Make the new feature strictly opt-in or isolated so existing callers behave 100% identically.\n"
+        "5. Preserve passing tests and only adjust the broken test assertion or implementation line shown in Failure Output.\n"
+        "6. instruction_md stays completely consistent with the implementation and tests.\n\n"
         f"{source_context}\n"
     )
     return llm.generate_structured(
