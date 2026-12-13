@@ -8,17 +8,28 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
 
-from task_factory.config import DEFAULT_MODEL_CHAIN, FactoryConfig
+from task_factory.config import (
+    DEFAULT_MAX_BASELINE_RUNTIME_SEC,
+    DEFAULT_MAX_REPO_MB,
+    DEFAULT_MODEL_CHAIN,
+    FactoryConfig,
+)
 from task_factory.llm import GeminiClient
 from task_factory.packager import package_harbor_task
 from task_factory.planner import plan_feature_tasks
-from task_factory.repo_analyzer import analyze_repository
-from task_factory.reporter import write_validation_reports
+from task_factory.repo_analyzer import (
+    PreparedRepo,
+    RepoAnalysis,
+    analyze_repository,
+    prepare_repo,
+)
+from task_factory.reporter import write_run_manifest, write_validation_reports
 from task_factory.verifier import (
     VerifiedTask,
     _collect_nodeids,
@@ -26,6 +37,7 @@ from task_factory.verifier import (
     _run_cmd,
     _run_pytest_with_junit,
     compute_reward,
+    run_baseline_gate,
     synthesize_and_verify_task,
 )
 
@@ -38,71 +50,162 @@ def _resolve_python(explicit: str | None) -> Path:
     return Path(sys.executable).resolve()
 
 
+def _resolve_repo_target(args: argparse.Namespace) -> tuple[Path, str | None, str, str, str, Path]:
+    """Resolve repository input from ``--repo-url`` or deprecated ``--repo``."""
+    repo_url_arg = getattr(args, "repo_url", None)
+    repo_path_arg = getattr(args, "repo", None)
+    ref_arg = getattr(args, "ref", None) or getattr(args, "base_commit", None)
+    workdir = Path(getattr(args, "workdir", "workdir"))
+    max_repo_mb = int(getattr(args, "max_repo_mb", DEFAULT_MAX_REPO_MB))
+    base_output = Path(getattr(args, "output_dir", "generated_tasks"))
+
+    if repo_url_arg:
+        prepared: PreparedRepo = prepare_repo(
+            repo_url_arg,
+            ref_arg,
+            workdir=workdir,
+            max_repo_mb=max_repo_mb,
+        )
+        out_dir = (
+            base_output / f"{prepared.owner}__{prepared.name}"
+            if str(base_output).replace("\\", "/").rstrip("/") == "generated_tasks"
+            else base_output
+        )
+        return (
+            prepared.repo_path,
+            prepared.base_commit,
+            prepared.repo_slug,
+            prepared.repo_url,
+            prepared.name,
+            out_dir.resolve(),
+        )
+
+    if repo_path_arg:
+        console.print(
+            "[yellow]DEPRECATED: --repo <path> is deprecated; use --repo-url <https://github.com/owner/name> [--ref <tag|sha>].[/yellow]"
+        )
+        local_path = Path(repo_path_arg).resolve()
+        if ref_arg:
+            subprocess.run(
+                ["git", "-C", str(local_path), "checkout", "--force", ref_arg],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        return (
+            local_path,
+            ref_arg,
+            getattr(args, "repo_slug", None) or "",
+            "",
+            local_path.name,
+            base_output.resolve(),
+        )
+
+    raise ValueError("Provide --repo-url <https://github.com/owner/name> (or deprecated --repo <path>).")
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
     py_exe = _resolve_python(args.python)
+    repo_path, base_commit, repo_slug, repo_url, _, _ = _resolve_repo_target(args)
     analysis = analyze_repository(
-        Path(args.repo),
-        base_commit=args.base_commit,
-        repo_slug=args.repo_slug,
-        repo_url=args.repo_url,
+        repo_path,
+        base_commit=base_commit,
+        repo_slug=repo_slug or None,
+        repo_url=repo_url or None,
         python_exe=py_exe,
+        max_repo_mb=args.max_repo_mb,
     )
     console.print(analysis.to_prompt_context())
     return 0
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
+    started_at = datetime.now(timezone.utc).isoformat()
     py_exe = _resolve_python(args.python)
+    repo_path, resolved_commit, repo_slug, repo_url, repo_name, output_dir = _resolve_repo_target(args)
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else list(DEFAULT_MODEL_CHAIN)
+
+    console.rule("[bold blue]Step 1: Repository & Environment Analysis")
+    analysis: RepoAnalysis = analyze_repository(
+        repo_path,
+        base_commit=resolved_commit,
+        repo_slug=repo_slug or None,
+        repo_url=repo_url or None,
+        python_exe=py_exe,
+        max_repo_mb=args.max_repo_mb,
+    )
     cfg = FactoryConfig(
-        repo_path=Path(args.repo).resolve(),
-        output_dir=Path(args.output_dir).resolve(),
-        base_commit=args.base_commit,
-        repo_slug=args.repo_slug,
-        repo_url=args.repo_url,
+        repo_path=analysis.repo_path,
+        output_dir=output_dir,
+        base_commit=analysis.base_commit,
+        repo_slug=analysis.repo_slug,
+        repo_url=analysis.repo_url,
+        repo_license=analysis.license_name,
         num_tasks=args.num_tasks,
         max_repair_attempts=args.max_repairs,
         max_mutants_per_task=args.max_mutants,
         model_chain=models,
         run_full_regression_during_verify=not args.fast_regression,
         python_executable=py_exe,
+        python_version=analysis.environment.python_version,
+        docker_base_image=analysis.environment.docker_base_image,
+        install_command=analysis.environment.install_command,
+        test_runner=analysis.environment.test_runner,
+        test_paths=list(analysis.environment.test_paths),
+        allow_baseline_failures=args.allow_baseline_failures,
+        max_repo_mb=args.max_repo_mb,
+        max_baseline_runtime_sec=args.max_suite_runtime,
     )
-
-    console.rule("[bold blue]Step 1: Repository Analysis")
-    analysis = analyze_repository(
-        cfg.repo_path,
-        base_commit=cfg.base_commit,
-        repo_slug=cfg.repo_slug,
-        repo_url=cfg.repo_url,
-        python_exe=py_exe,
-    )
-    cfg.repo_license = analysis.license_name
     console.print(
         f"Analyzed [bold]{analysis.repo_slug}[/bold] @ [cyan]{analysis.base_commit}[/cyan] "
-        f"({len(analysis.modules)} modules, {len(analysis.collected_tests)} baseline tests)"
+        f"(Python {cfg.python_version}, {len(analysis.modules)} modules, {len(analysis.collected_tests)} tests)"
+    )
+
+    console.rule("[bold blue]Step 1b: Baseline Suite Gate (Isolated Checkout)")
+    allowed_failures, baseline_summary = run_baseline_gate(
+        cfg.repo_path,
+        analysis.base_commit,
+        py_exe,
+        analysis.environment,
+        allow_failures=cfg.allow_baseline_failures,
+        timeout_sec=cfg.max_baseline_runtime_sec,
+    )
+    analysis.allowed_failures = allowed_failures
+    console.print(
+        f"Baseline suite passed={baseline_summary.passed}, failed={baseline_summary.failed}, "
+        f"skipped={baseline_summary.skipped} (excluded={len(allowed_failures)})"
     )
 
     llm = GeminiClient(cfg.model_chain)
+    prefix = f"{cfg.repo_name}__"
+
+    if cfg.output_dir.exists() and args.clean:
+        for child in cfg.output_dir.iterdir():
+            if child.is_dir() and child.name.startswith(prefix):
+                shutil.rmtree(child)
 
     console.rule("[bold blue]Step 2: Planning Diverse Feature Tasks")
     verified_tasks: list[VerifiedTask] = []
     task_dirs: list[Path] = []
     used_slugs: set[str] = set()
     used_subsystems: set[str] = set()
+    resume_enabled = not args.clean
 
-    if args.resume and cfg.output_dir.exists():
+    if resume_enabled and cfg.output_dir.exists():
         import tomllib
         from harbor.models.task.task import Task
         from task_factory.planner import PlannedTask
         from task_factory.synthesizer import SynthesizedTask
-        from task_factory.verifier import MutationReport, PytestSummary, run_mutation_testing
+        from task_factory.verifier import PytestSummary, run_mutation_testing
 
-        for existing_dir in sorted(cfg.output_dir.glob("click__*")):
+        for existing_dir in sorted(cfg.output_dir.glob(f"{prefix}*")):
             if not existing_dir.is_dir() or not Task.is_valid_dir(existing_dir):
                 continue
             raw_toml = tomllib.loads((existing_dir / "task.toml").read_text(encoding="utf-8"))
             meta = raw_toml.get("metadata", {})
-            slug = existing_dir.name.removeprefix("click__")
+            if meta.get("base_commit") != analysis.base_commit:
+                continue
+            slug = existing_dir.name.removeprefix(prefix)
             subsystem = str(meta.get("subsystem", slug))
             feature_tests = sorted((existing_dir / "tests").glob("test_feature_*.py"))
             if not feature_tests:
@@ -111,18 +214,34 @@ def cmd_generate(args: argparse.Namespace) -> int:
             patch_file = existing_dir / "solution" / "solution.patch"
             fail_to_pass = json.loads((existing_dir / "tests" / "fail_to_pass.json").read_text(encoding="utf-8"))
             pass_to_pass = json.loads((existing_dir / "tests" / "pass_to_pass.json").read_text(encoding="utf-8"))
+            test_root = analysis.environment.test_paths[0] if analysis.environment.test_paths else "tests"
+            rel_test = feature_file.name if test_root == "." else f"{test_root.rstrip('/')}/{feature_file.name}"
             with tempfile.TemporaryDirectory() as tmp_root:
                 tmp_path = Path(tmp_root)
                 worktree = tmp_path / "repo"
                 _create_isolated_checkout(cfg.repo_path, analysis.base_commit, worktree)
-                rel_test = f"tests/{feature_file.name}"
-                shutil.copy2(feature_file, worktree / rel_test)
-                nop_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "nop.xml")
+                dest = worktree / rel_test
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(feature_file, dest)
+                nop_feat = _run_pytest_with_junit(
+                    worktree, py_exe, [rel_test], tmp_path / "nop.xml",
+                    env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
+                )
                 _run_cmd(["git", "-C", str(worktree), "apply", str(patch_file)], cwd=worktree, check=True)
-                ora_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "ora.xml")
-                ora_reg = _run_pytest_with_junit(worktree, py_exe, ["tests"], tmp_path / "reg.xml", extra_args=[f"--ignore={rel_test}"])
+                ora_feat = _run_pytest_with_junit(
+                    worktree, py_exe, [rel_test], tmp_path / "ora.xml",
+                    env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
+                )
+                extra = [f"--ignore={rel_test}"] + [f"--deselect={nid}" for nid in allowed_failures]
+                ora_reg = _run_pytest_with_junit(
+                    worktree, py_exe, analysis.environment.test_paths, tmp_path / "reg.xml",
+                    extra_args=extra, env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
+                )
                 patch_text = patch_file.read_text(encoding="utf-8")
-                mut = run_mutation_testing(worktree, py_exe, rel_test, patch_text, max_mutants=cfg.max_mutants_per_task)
+                mut = run_mutation_testing(
+                    worktree, py_exe, rel_test, patch_text,
+                    max_mutants=cfg.max_mutants_per_task, env_spec=analysis.environment,
+                )
             if compute_reward(nop_feat, None) == 0.0 and compute_reward(ora_feat, ora_reg) == 1.0:
                 used_slugs.add(slug)
                 used_subsystems.add(subsystem.lower())
@@ -173,11 +292,6 @@ def cmd_generate(args: argparse.Namespace) -> int:
             console.print(f"  {idx}. [bold]{pt.task_slug}[/bold] [{pt.subsystem} / {pt.difficulty}]: {pt.title}")
         console.print(f"Planned with model: [green]{plan_model}[/green]")
 
-    if cfg.output_dir.exists() and args.clean and not args.resume:
-        for child in cfg.output_dir.iterdir():
-            if child.is_dir() and child.name.startswith("click__"):
-                shutil.rmtree(child)
-
     console.rule("[bold blue]Step 3: Synthesize, Verify (nop/oracle/mutation), & Package")
     queue = list(planned_tasks)
     replacements_left = 10
@@ -214,8 +328,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 max_repair_attempts=cfg.max_repair_attempts,
                 max_mutants=cfg.max_mutants_per_task,
                 run_full_regression=cfg.run_full_regression_during_verify,
+                env_spec=analysis.environment,
+                allowed_failures=allowed_failures,
+                timeout_sec=cfg.max_baseline_runtime_sec,
             )
-            task_dir, _ = package_harbor_task(cfg, vt, analysis.base_commit)
+            task_dir, _ = package_harbor_task(
+                cfg, vt, analysis.base_commit, allowed_failures=allowed_failures
+            )
         except Exception as exc:
             used_slugs.add(planned.task_slug)
             used_subsystems.add(planned.subsystem.lower())
@@ -256,6 +375,26 @@ def cmd_generate(args: argparse.Namespace) -> int:
         task_dirs=task_dirs,
         llm_history=llm.call_history,
     )
+    finished_at = datetime.now(timezone.utc).isoformat()
+    manifest_path = write_run_manifest(
+        cfg.output_dir,
+        repo_url=cfg.repo_url,
+        repo_slug=cfg.repo_slug,
+        base_commit=analysis.base_commit,
+        python_version=cfg.python_version,
+        install_command=cfg.install_command,
+        test_runner=cfg.test_runner,
+        test_paths=cfg.test_paths,
+        models={"chain": cfg.model_chain, "used": sorted({vt.model_used for vt in verified_tasks})},
+        limits={
+            "max_repo_mb": cfg.max_repo_mb,
+            "max_baseline_runtime_sec": cfg.max_baseline_runtime_sec,
+        },
+        allowed_failures=allowed_failures,
+        started_at=started_at,
+        finished_at=finished_at,
+        task_ids=[d.name for d in task_dirs],
+    )
 
     table = Table(title="Generated Harbor Task Packages")
     table.add_column("Task ID")
@@ -272,29 +411,55 @@ def cmd_generate(args: argparse.Namespace) -> int:
             f"{vt.mutation.killed_mutants}/{vt.mutation.total_mutants}",
         )
     console.print("\n", table)
-    console.print(f"Reports written to:\n  - {json_report}\n  - {md_report}")
+    console.print(f"Reports written to:\n  - {json_report}\n  - {md_report}\n  - {manifest_path}")
     return 0
+
+
+def _discover_task_dirs(tasks_root: Path) -> list[Path]:
+    direct = sorted(p for p in tasks_root.iterdir() if p.is_dir() and (p / "task.toml").exists())
+    if direct:
+        return direct
+    nested: list[Path] = []
+    for sub in sorted(p for p in tasks_root.iterdir() if p.is_dir()):
+        nested.extend(sorted(p for p in sub.iterdir() if p.is_dir() and (p / "task.toml").exists()))
+    return nested
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
     """Independently re-validate all generated Harbor task directories on disk."""
+    import os
     import tomllib
     from harbor.lint.models import DEFAULT_RULES, LintRule
     from harbor.lint.task import lint_task
     from harbor.models.task.task import Task
 
     tasks_root = Path(args.tasks_dir).resolve()
-    repo_path = Path(args.repo).resolve()
     py_exe = _resolve_python(args.python)
-    task_dirs = sorted(p for p in tasks_root.iterdir() if p.is_dir() and (p / "task.toml").exists())
+    task_dirs = _discover_task_dirs(tasks_root)
     if not task_dirs:
         console.print(f"[red]No Harbor task directories found in {tasks_root}[/red]")
         return 1
 
+    repo_cache: dict[str, Path] = {}
     all_ok = True
     for task_dir in task_dirs:
         meta = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8")).get("metadata", {})
         base_commit = meta["base_commit"]
+        if getattr(args, "repo_url", None):
+            prep = prepare_repo(args.repo_url, base_commit, workdir=Path(args.workdir))
+            repo_path = prep.repo_path
+        elif getattr(args, "repo", None):
+            repo_path = Path(args.repo).resolve()
+        elif meta.get("repo_url"):
+            key = str(meta["repo_url"])
+            if key not in repo_cache:
+                repo_cache[key] = prepare_repo(key, base_commit, workdir=Path(args.workdir)).repo_path
+            repo_path = repo_cache[key]
+        else:
+            console.print(f"[red]{task_dir.name}: missing --repo-url/--repo and metadata.repo_url[/red]")
+            all_ok = False
+            continue
+
         assert Task.is_valid_dir(task_dir), f"Invalid Harbor dir: {task_dir}"
         findings = lint_task(task_dir, selected_rules=DEFAULT_RULES - {LintRule.SHARED_VERIFIER})
         if findings:
@@ -306,19 +471,24 @@ def cmd_validate(args: argparse.Namespace) -> int:
         feature_file = feature_tests[0]
         patch_file = task_dir / "solution" / "solution.patch"
         fail_to_pass = json.loads((task_dir / "tests" / "fail_to_pass.json").read_text(encoding="utf-8"))
+        allowed_path = task_dir / "tests" / "allowed_failures.json"
+        allowed_failures = json.loads(allowed_path.read_text(encoding="utf-8")) if allowed_path.is_file() else []
 
         with tempfile.TemporaryDirectory() as tmp_root:
             tmp_path = Path(tmp_root)
             worktree = tmp_path / "repo"
             _create_isolated_checkout(repo_path, base_commit, worktree)
-            dest_test = worktree / "tests" / feature_file.name
+            test_root = "tests" if (worktree / "tests").is_dir() else ("test" if (worktree / "test").is_dir() else ".")
+            rel_test = feature_file.name if test_root == "." else f"{test_root}/{feature_file.name}"
+            dest_test = worktree / rel_test
+            dest_test.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(feature_file, dest_test)
-            rel_test = f"tests/{feature_file.name}"
 
             collected, _ = _collect_nodeids(worktree, py_exe, rel_test)
             nop_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "nop_feat.xml")
+            deselect_args = [f"--ignore={rel_test}"] + [f"--deselect={n}" for n in allowed_failures]
             nop_reg = _run_pytest_with_junit(
-                worktree, py_exe, ["tests"], tmp_path / "nop_reg.xml", extra_args=[f"--ignore={rel_test}"]
+                worktree, py_exe, [test_root], tmp_path / "nop_reg.xml", extra_args=deselect_args
             )
             nop_reward = compute_reward(nop_feat, nop_reg)
 
@@ -330,7 +500,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
             ora_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "ora_feat.xml")
             ora_reg = _run_pytest_with_junit(
-                worktree, py_exe, ["tests"], tmp_path / "ora_reg.xml", extra_args=[f"--ignore={rel_test}"]
+                worktree, py_exe, [test_root], tmp_path / "ora_reg.xml", extra_args=deselect_args
             )
             ora_reward = compute_reward(ora_feat, ora_reg)
 
@@ -349,8 +519,6 @@ def cmd_validate(args: argparse.Namespace) -> int:
             )
 
         if args.docker:
-            import os
-
             env = os.environ.copy()
             docker_bin = Path(r"C:\Program Files\Docker\Docker\resources\bin")
             if shutil.which("docker") is None and docker_bin.is_dir():
@@ -372,13 +540,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--repo", default="repos/click", help="Path to local git repository.")
-    common.add_argument("--base-commit", default=None, help="40-char base commit or ref (defaults to HEAD).")
-    common.add_argument("--repo-slug", default="pallets/click")
-    common.add_argument("--repo-url", default="https://github.com/pallets/click")
+    common.add_argument("--repo-url", default=None, help="GitHub HTTPS repository URL (https://github.com/owner/name).")
+    common.add_argument("--ref", default=None, help="Tag, branch, or SHA to checkout (resolved to full SHA).")
+    common.add_argument("--repo", default=None, help="[DEPRECATED] Path to local git repository.")
+    common.add_argument("--base-commit", default=None, help="[DEPRECATED] Base commit or ref (use --ref).")
+    common.add_argument("--repo-slug", default=None, help="Override owner/repo slug for local clones.")
+    common.add_argument("--workdir", default="workdir", help="Directory where GitHub clones are stored.")
+    common.add_argument("--max-repo-mb", type=int, default=DEFAULT_MAX_REPO_MB, help="Maximum allowed repo size in MB.")
     common.add_argument("--python", default=None, help="Python executable for running pytest.")
 
-    p_analyze = sub.add_parser("analyze", parents=[common], help="Inspect repository AST and test suite.")
+    p_analyze = sub.add_parser("analyze", parents=[common], help="Inspect repository environment, AST, and test suite.")
     p_analyze.set_defaults(func=cmd_analyze)
 
     p_gen = sub.add_parser("generate", parents=[common], help="Generate and verify Harbor task packages.")
@@ -386,15 +557,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--num-tasks", type=int, default=5)
     p_gen.add_argument("--max-repairs", type=int, default=3)
     p_gen.add_argument("--max-mutants", type=int, default=4)
+    p_gen.add_argument("--max-suite-runtime", type=int, default=DEFAULT_MAX_BASELINE_RUNTIME_SEC)
     p_gen.add_argument("--models", default=",".join(DEFAULT_MODEL_CHAIN))
     p_gen.add_argument("--fast-regression", action="store_true", help="Run targeted reference regression tests during repair loops.")
-    p_gen.add_argument("--clean", action="store_true", help="Remove previously generated click__* folders first.")
-    p_gen.add_argument("--resume", action="store_true", help="Keep and re-verify already generated click__* tasks in output-dir.")
+    p_gen.add_argument("--allow-baseline-failures", action="store_true", help="Record baseline failures and exclude from pass_to_pass instead of aborting.")
+    mode_group = p_gen.add_mutually_exclusive_group()
+    mode_group.add_argument("--resume", action="store_true", help="Resume verified tasks in output-dir (default).")
+    mode_group.add_argument("--clean", action="store_true", help="Remove previously generated tasks first.")
     p_gen.set_defaults(func=cmd_generate)
 
     p_val = sub.add_parser("validate", help="Re-validate packaged Harbor task directories.")
     p_val.add_argument("--tasks-dir", default="generated_tasks")
-    p_val.add_argument("--repo", default="repos/click")
+    p_val.add_argument("--repo-url", default=None)
+    p_val.add_argument("--repo", default=None, help="[DEPRECATED] Local repository path.")
+    p_val.add_argument("--workdir", default="workdir")
     p_val.add_argument("--python", default=None)
     p_val.add_argument("--docker", action="store_true", help="Also execute `harbor run` in Docker.")
     p_val.set_defaults(func=cmd_validate)

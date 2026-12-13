@@ -61,9 +61,15 @@ def main() -> int:
         (LOGS_DIR / "reward.txt").write_text("0.0\\n", encoding="utf-8")
         return 1
 
-    # Stage feature test files into /app/tests so repository conftest.py fixtures are discovered.
+    # Stage feature test files into repository test directory so conftest.py fixtures are discovered.
     app_tests_dir = APP_DIR / "tests"
+    if not app_tests_dir.is_dir():
+        app_tests_dir = APP_DIR / "test" if (APP_DIR / "test").is_dir() else APP_DIR
     staged_files: list[Path] = []
+    allowed_file = TESTS_DIR / "allowed_failures.json"
+    allowed_deselect: list[str] = []
+    if allowed_file.is_file():
+        allowed_deselect = [f"--deselect={nid}" for nid in json.loads(allowed_file.read_text(encoding="utf-8"))]
     try:
         for src_file in feature_files:
             dest_file = app_tests_dir / src_file.name
@@ -72,13 +78,14 @@ def main() -> int:
 
         staged_rels = [str(p.relative_to(APP_DIR)) for p in staged_files]
         ignore_args = [f"--ignore={rel}" for rel in staged_rels]
+        reg_root = "tests" if (APP_DIR / "tests").is_dir() else ("test" if (APP_DIR / "test").is_dir() else ".")
 
         feat_rc, f_total, f_passed, f_failed, f_errors, _ = _run_pytest(
             staged_rels,
             LOGS_DIR / "feature_junit.xml",
         )
         reg_rc, r_total, r_passed, r_failed, r_errors, r_skipped = _run_pytest(
-            ["tests", *ignore_args],
+            [reg_root, *ignore_args, *allowed_deselect],
             LOGS_DIR / "regression_junit.xml",
         )
     finally:
@@ -128,26 +135,35 @@ if __name__ == "__main__":
 
 
 def _build_dockerfile(config: FactoryConfig, base_commit: str) -> str:
+    clone_url = config.repo_url.rstrip("/")
+    if clone_url and not clone_url.endswith(".git"):
+        clone_url = f"{clone_url}.git"
+    clone_step = (
+        f"RUN git clone {clone_url} /app \\\n    && git checkout --detach {base_commit}"
+        if clone_url
+        else f"WORKDIR /app\n# Local repository baseline commit: {base_commit}"
+    )
     return (
         f"FROM {config.docker_base_image}\n\n"
         "RUN apt-get update && apt-get install -y --no-install-recommends git less \\\n"
         "    && rm -rf /var/lib/apt/lists/*\n\n"
         "WORKDIR /app\n\n"
-        f"RUN git clone {config.repo_url}.git /app \\\n"
-        f"    && git checkout --detach {base_commit} \\\n"
-        f"    && pip install --no-cache-dir -e . pytest=={config.pytest_version}\n"
+        f"{clone_step} \\\n"
+        f"    && {config.install_command}\n"
     )
 
 
 def _build_task_toml(config: FactoryConfig, verified: VerifiedTask, base_commit: str) -> str:
     slug = verified.planned.task_slug
+    repo_name = config.repo_name
     description = verified.planned.feature_summary.replace('"', '\\"').replace("\n", " ")
     title = verified.planned.title.replace('"', '\\"')
-    keywords = json.dumps(["python", "click", verified.planned.subsystem, "feature-development"])
+    install_escaped = config.install_command.replace('"', '\\"')
+    keywords = json.dumps(["python", repo_name, verified.planned.subsystem, "feature-development"])
     return (
         'schema_version = "1.4"\n\n'
         "[task]\n"
-        f'name = "{config.org_name}/{config.repo_slug.split("/")[-1]}__{slug}"\n'
+        f'name = "{config.org_name}/{repo_name}__{slug}"\n'
         f'version = "1.0.0"\n'
         f'description = "{description}"\n'
         f"keywords = {keywords}\n\n"
@@ -159,12 +175,16 @@ def _build_task_toml(config: FactoryConfig, verified: VerifiedTask, base_commit:
         f'license = "{config.repo_license}"\n'
         f'subsystem = "{verified.planned.subsystem}"\n'
         f'difficulty = "{verified.planned.difficulty}"\n'
+        f'python_version = "{config.python_version}"\n'
+        f'install_command = "{install_escaped}"\n'
+        f'test_runner = "{config.test_runner}"\n'
         'category = "feature_development"\n\n'
         "[verifier]\n"
         "timeout_sec = 300.0\n\n"
         "[agent]\n"
         "timeout_sec = 900.0\n\n"
         "[environment]\n"
+        'network_mode = "no-network"\n'
         "build_timeout_sec = 600.0\n"
     )
 
@@ -173,10 +193,12 @@ def package_harbor_task(
     config: FactoryConfig,
     verified: VerifiedTask,
     base_commit: str,
+    *,
+    allowed_failures: list[str] | None = None,
 ) -> tuple[Path, list[str]]:
     """Emit a Harbor v0.25.x task folder and validate it with Harbor's Task & lint APIs."""
     slug = verified.planned.task_slug
-    task_dir = config.output_dir / f"click__{slug}"
+    task_dir = config.output_dir / f"{config.repo_name}__{slug}"
     env_dir = task_dir / "environment"
     sol_dir = task_dir / "solution"
     tests_dir = task_dir / "tests"
@@ -234,6 +256,12 @@ def package_harbor_task(
         encoding="utf-8",
         newline="\n",
     )
+    if allowed_failures:
+        (tests_dir / "allowed_failures.json").write_text(
+            json.dumps(allowed_failures, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
     (tests_dir / "run_eval.py").write_text(
         _EVALUATOR_SCRIPT,
         encoding="utf-8",

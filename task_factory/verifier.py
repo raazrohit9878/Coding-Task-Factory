@@ -10,11 +10,20 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from task_factory.llm import GeminiClient
 from task_factory.planner import PlannedTask
+from task_factory.repo_analyzer import EnvironmentSpec
 from task_factory.synthesizer import FileEdit, SynthesizedTask, repair_task, synthesize_task
+
+
+class PathEscapeError(ValueError):
+    """Raised when an edit or patch attempts to write outside the isolated checkout."""
+
+
+class BaselineGateError(RuntimeError):
+    """Raised when the baseline repository test suite fails or times out."""
 
 
 @dataclass(slots=True)
@@ -86,6 +95,7 @@ def _run_cmd(
     cwd: Path,
     env: dict[str, str] | None = None,
     check: bool = False,
+    timeout: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         args,
@@ -96,6 +106,7 @@ def _run_cmd(
         encoding="utf-8",
         errors="replace",
         check=check,
+        timeout=timeout,
     )
 
 
@@ -108,16 +119,62 @@ def _create_isolated_checkout(repo_path: Path, base_commit: str, dest: Path) -> 
     _run_cmd(["git", "-C", str(dest), "checkout", "--force", base_commit], cwd=dest, check=True)
 
 
+def validate_relative_repo_path(root: Path, raw_path: str) -> Path:
+    """Validate that ``raw_path`` is strictly relative and resolves inside ``root``."""
+    cleaned = raw_path.strip()
+    if not cleaned:
+        raise PathEscapeError("Patch path cannot be empty.")
+    if cleaned.startswith(("~", "/", "\\")) or PurePosixPath(cleaned).is_absolute() or PureWindowsPath(cleaned).is_absolute():
+        raise PathEscapeError(f"Absolute or home-relative path rejected: {raw_path!r}")
+    if ":" in cleaned.split("/", 1)[0].split("\\", 1)[0]:
+        raise PathEscapeError(f"Drive-prefixed path rejected: {raw_path!r}")
+    norm_parts = cleaned.replace("\\", "/").split("/")
+    if ".." in norm_parts:
+        raise PathEscapeError(f"Path traversal ('..') rejected: {raw_path!r}")
+
+    root_resolved = root.resolve()
+    target = (root_resolved / PurePosixPath(*norm_parts)).resolve()
+    if not target.is_relative_to(root_resolved) or target == root_resolved:
+        raise PathEscapeError(f"Path resolves outside checkout: {raw_path!r}")
+    return target
+
+
+def validate_patch_paths(root: Path, patch_text: str) -> None:
+    """Reject any unified diff whose headers reference paths outside ``root``."""
+    for line in patch_text.splitlines():
+        candidate: str | None = None
+        if line.startswith(("--- ", "+++ ")):
+            path_token = line[4:].split("\t", 1)[0].strip()
+            if path_token in {"/dev/null", "dev/null"}:
+                continue
+            if path_token.startswith(("a/", "b/")):
+                candidate = path_token[2:]
+            else:
+                candidate = path_token
+        elif line.startswith("diff --git "):
+            parts = line[11:].strip().split()
+            for part in parts:
+                c = part[2:] if part.startswith(("a/", "b/")) else part
+                validate_relative_repo_path(root, c)
+            continue
+        if candidate is not None:
+            validate_relative_repo_path(root, candidate)
+
+
 def apply_edits_to_tree(root: Path, edits: list[FileEdit]) -> list[str]:
     """Apply exact search-and-replace edits in-place; returns human-readable errors if any."""
     errors: list[str] = []
     for idx, edit in enumerate(edits, 1):
+        try:
+            target = validate_relative_repo_path(root, edit.path)
+        except PathEscapeError as exc:
+            errors.append(f"Edit #{idx}: {exc}")
+            continue
         rel = Path(edit.path)
-        target = (root / rel).resolve()
-        if not target.is_relative_to(root.resolve()) or not target.is_file():
+        if not target.is_file():
             errors.append(f"Edit #{idx}: file does not exist: {edit.path}")
             continue
-        if rel.parts and rel.parts[0] == "tests":
+        if rel.parts and rel.parts[0] in {"tests", "test"}:
             errors.append(f"Edit #{idx}: edits must not modify existing tests ({edit.path}).")
             continue
 
@@ -138,10 +195,14 @@ def apply_edits_to_tree(root: Path, edits: list[FileEdit]) -> list[str]:
     return errors
 
 
-def _pytest_env(worktree: Path) -> dict[str, str]:
+def _pytest_env(worktree: Path, env_spec: EnvironmentSpec | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    src_dir = worktree / "src"
-    env["PYTHONPATH"] = str(src_dir if src_dir.is_dir() else worktree)
+    if env_spec and env_spec.pythonpath_entries:
+        py_paths = [str((worktree / p).resolve()) for p in env_spec.pythonpath_entries]
+        env["PYTHONPATH"] = os.pathsep.join(py_paths)
+    else:
+        src_dir = worktree / "src"
+        env["PYTHONPATH"] = str(src_dir if src_dir.is_dir() else worktree)
     return env
 
 
@@ -151,6 +212,9 @@ def _run_pytest_with_junit(
     targets: list[str],
     junit_path: Path,
     extra_args: list[str] | None = None,
+    *,
+    env_spec: EnvironmentSpec | None = None,
+    timeout_sec: int = 300,
 ) -> PytestSummary:
     cmd = [
         str(python_exe),
@@ -160,14 +224,21 @@ def _run_pytest_with_junit(
         "--tb=short",
         f"--junitxml={junit_path}",
     ]
-    if (worktree / "src").is_dir():
+    if env_spec and env_spec.pythonpath_entries:
+        cmd.extend(["-o", f"pythonpath={' '.join(env_spec.pythonpath_entries)}"])
+    elif (worktree / "src").is_dir():
         cmd.extend(["-o", "pythonpath=src"])
     if extra_args:
         cmd.extend(extra_args)
     cmd.extend(targets)
 
-    proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree))
-    output = (proc.stdout + "\n" + proc.stderr).strip()
+    try:
+        proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree, env_spec), timeout=timeout_sec)
+        output = (proc.stdout + "\n" + proc.stderr).strip()
+    except subprocess.TimeoutExpired as exc:
+        raise BaselineGateError(
+            f"Pytest execution exceeded suite runtime limit of {timeout_sec}s on {targets}."
+        ) from exc
 
     if not junit_path.exists():
         return PytestSummary(
@@ -213,11 +284,55 @@ def _run_pytest_with_junit(
     )
 
 
-def _collect_nodeids(worktree: Path, python_exe: Path, test_rel_path: str) -> tuple[list[str], str]:
+def run_baseline_gate(
+    repo_path: Path,
+    base_commit: str,
+    python_exe: Path,
+    env_spec: EnvironmentSpec,
+    *,
+    allow_failures: bool = False,
+    timeout_sec: int = 300,
+) -> tuple[list[str], PytestSummary]:
+    """Verify full baseline suite on an isolated checkout at ``base_commit``."""
+    with tempfile.TemporaryDirectory(prefix="baseline_gate_") as tmp_root:
+        tmp_path = Path(tmp_root)
+        worktree = tmp_path / "repo"
+        _create_isolated_checkout(repo_path, base_commit, worktree)
+        summary = _run_pytest_with_junit(
+            worktree,
+            python_exe,
+            env_spec.test_paths or ["tests"],
+            tmp_path / "baseline.xml",
+            env_spec=env_spec,
+            timeout_sec=timeout_sec,
+        )
+
+    if summary.failed > 0 or summary.errors > 0 or (summary.total == 0 and summary.returncode != 0):
+        failing = summary.failing_nodeids
+        if not allow_failures:
+            sample = ", ".join(failing[:8]) if failing else summary.output[-600:]
+            raise BaselineGateError(
+                f"Baseline suite at {base_commit[:12]} is not green "
+                f"(passed={summary.passed}, failed={summary.failed}, errors={summary.errors}). "
+                f"Sample failures: {sample}. Fix baseline or pass --allow-baseline-failures."
+            )
+        return failing, summary
+    return [], summary
+
+
+def _collect_nodeids(
+    worktree: Path,
+    python_exe: Path,
+    test_rel_path: str,
+    *,
+    env_spec: EnvironmentSpec | None = None,
+) -> tuple[list[str], str]:
     cmd = [str(python_exe), "-m", "pytest", "--collect-only", "-q", test_rel_path]
-    if (worktree / "src").is_dir():
+    if env_spec and env_spec.pythonpath_entries:
+        cmd.extend(["-o", f"pythonpath={' '.join(env_spec.pythonpath_entries)}"])
+    elif (worktree / "src").is_dir():
         cmd.extend(["-o", "pythonpath=src"])
-    proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree))
+    proc = _run_cmd(cmd, cwd=worktree, env=_pytest_env(worktree, env_spec))
     nodeids = [
         line.strip()
         for line in proc.stdout.splitlines()
@@ -338,6 +453,8 @@ def run_mutation_testing(
     feature_test_rel: str,
     patch_text: str,
     max_mutants: int = 4,
+    *,
+    env_spec: EnvironmentSpec | None = None,
 ) -> MutationReport:
     """Apply targeted AST mutants on patched lines and verify feature tests kill them."""
     changed_map = _changed_lines_by_file(patch_text)
@@ -363,6 +480,7 @@ def run_mutation_testing(
                         python_exe,
                         [feature_test_rel],
                         Path(tmp) / "mutant.xml",
+                        env_spec=env_spec,
                     )
                 is_killed = summary.failed > 0 or summary.errors > 0 or summary.returncode != 0
                 if is_killed:
@@ -393,10 +511,20 @@ def synthesize_and_verify_task(
     max_repair_attempts: int = 3,
     max_mutants: int = 4,
     run_full_regression: bool = True,
+    env_spec: EnvironmentSpec | None = None,
+    allowed_failures: list[str] | None = None,
+    timeout_sec: int = 300,
 ) -> VerifiedTask:
     """Synthesize a task and enforce nop, oracle, regression, and mutation checks."""
     synthesized, model_used = synthesize_task(llm, repo_path, planned)
-    feature_test_rel = f"tests/test_feature_{planned.task_slug}.py"
+    test_root = env_spec.test_paths[0] if (env_spec and env_spec.test_paths) else "tests"
+    feature_test_rel = (
+        f"test_feature_{planned.task_slug}.py"
+        if test_root == "."
+        else f"{test_root.rstrip('/')}/test_feature_{planned.task_slug}.py"
+    )
+    excluded_set = set(allowed_failures or [])
+    effective_pass_to_pass = [t for t in baseline_tests if t not in excluded_set]
 
     last_failure_stage = ""
     last_failure_output = ""
@@ -432,9 +560,12 @@ def synthesize_and_verify_task(
 
             # 2. Write feature test on clean baseline and run NOP check
             feature_test_abs = worktree / feature_test_rel
+            feature_test_abs.parent.mkdir(parents=True, exist_ok=True)
             feature_test_abs.write_text(synthesized.test_code, encoding="utf-8", newline="\n")
 
-            fail_to_pass, collect_output = _collect_nodeids(worktree, python_exe, feature_test_rel)
+            fail_to_pass, collect_output = _collect_nodeids(
+                worktree, python_exe, feature_test_rel, env_spec=env_spec
+            )
             if len(fail_to_pass) < 3:
                 last_failure_stage = "test_collection"
                 last_failure_output = (
@@ -446,7 +577,12 @@ def synthesize_and_verify_task(
 
             print(f"    [Verify] Running nop baseline check ({len(fail_to_pass)} feature tests)...", flush=True)
             nop_feature = _run_pytest_with_junit(
-                worktree, python_exe, [feature_test_rel], tmp_path / "nop_feature.xml"
+                worktree,
+                python_exe,
+                [feature_test_rel],
+                tmp_path / "nop_feature.xml",
+                env_spec=env_spec,
+                timeout_sec=timeout_sec,
             )
             if nop_feature.errors > 0 and nop_feature.total == 0:
                 last_failure_stage = "nop_collection_error"
@@ -463,10 +599,9 @@ def synthesize_and_verify_task(
                 )
                 continue
 
-            # Baseline regression check on clean repo (optional fast skip on nop since oracle proves patched regression)
             nop_regression = PytestSummary(
-                total=len(baseline_tests),
-                passed=len(baseline_tests),
+                total=len(effective_pass_to_pass),
+                passed=len(effective_pass_to_pass),
                 failed=0,
                 errors=0,
                 skipped=0,
@@ -488,6 +623,13 @@ def synthesize_and_verify_task(
                 last_failure_output = "Applying edits produced an empty git diff."
                 continue
 
+            try:
+                validate_patch_paths(worktree, patch_text)
+            except PathEscapeError as exc:
+                last_failure_stage = "patch_path_escape"
+                last_failure_output = str(exc)
+                continue
+
             # Verify patch applies cleanly to a fresh checkout
             check_dir = tmp_path / "patch_check"
             _create_isolated_checkout(repo_path, base_commit, check_dir)
@@ -505,7 +647,12 @@ def synthesize_and_verify_task(
             # 4. Run ORACLE feature tests on patched worktree
             print("    [Verify] Running oracle feature tests...", flush=True)
             oracle_feature = _run_pytest_with_junit(
-                worktree, python_exe, [feature_test_rel], tmp_path / "oracle_feature.xml"
+                worktree,
+                python_exe,
+                [feature_test_rel],
+                tmp_path / "oracle_feature.xml",
+                env_spec=env_spec,
+                timeout_sec=timeout_sec,
             )
             if (
                 oracle_feature.total == 0
@@ -519,22 +666,21 @@ def synthesize_and_verify_task(
 
             # 5. Run existing regression suite on patched worktree (ignoring newly added feature test)
             print("    [Verify] Running regression suite...", flush=True)
-            if run_full_regression:
-                oracle_regression = _run_pytest_with_junit(
-                    worktree,
-                    python_exe,
-                    ["tests"],
-                    tmp_path / "oracle_regression.xml",
-                    extra_args=[f"--ignore={feature_test_rel}"],
-                )
-            else:
-                ref_targets = [p for p in planned.reference_test_files if (worktree / p).exists()]
-                oracle_regression = _run_pytest_with_junit(
-                    worktree,
-                    python_exe,
-                    ref_targets or ["tests"],
-                    tmp_path / "oracle_regression.xml",
-                )
+            reg_targets = (
+                (env_spec.test_paths if env_spec and env_spec.test_paths else ["tests"])
+                if run_full_regression
+                else ([p for p in planned.reference_test_files if (worktree / p).exists()] or ["tests"])
+            )
+            extra = [f"--ignore={feature_test_rel}"] + [f"--deselect={nid}" for nid in excluded_set]
+            oracle_regression = _run_pytest_with_junit(
+                worktree,
+                python_exe,
+                reg_targets,
+                tmp_path / "oracle_regression.xml",
+                extra_args=extra,
+                env_spec=env_spec,
+                timeout_sec=timeout_sec,
+            )
 
             if oracle_regression.failed > 0 or oracle_regression.errors > 0:
                 last_failure_stage = "oracle_regression_failure"
@@ -549,6 +695,7 @@ def synthesize_and_verify_task(
                 feature_test_rel,
                 patch_text,
                 max_mutants=max_mutants,
+                env_spec=env_spec,
             )
 
             return VerifiedTask(
@@ -556,7 +703,7 @@ def synthesize_and_verify_task(
                 synthesized=synthesized,
                 solution_patch=patch_text,
                 fail_to_pass=fail_to_pass,
-                pass_to_pass=baseline_tests,
+                pass_to_pass=effective_pass_to_pass,
                 nop_feature=nop_feature,
                 nop_regression=nop_regression,
                 oracle_feature=oracle_feature,

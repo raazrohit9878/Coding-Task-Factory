@@ -53,7 +53,7 @@ Strict constraints:
    - Keep edits clean, minimal, well-typed (compatible with Python >=3.10 and `from __future__ import annotations`), and follow the repository's coding style.
    - Do NOT modify any existing test files in `edits`.
 3. test_code:
-   - Write a standalone pytest module (e.g., importing `click` and `CliRunner` from `click.testing`).
+   - Write a standalone pytest module importing from the repository's public API or modules.
    - Include 6 to 10 focused test functions covering happy paths, edge cases, error/validation cases, and interaction with existing features.
    - CRITICAL: EVERY test function in `test_code` MUST FAIL when run against the unmodified base commit, and MUST PASS when `edits` are applied. Do NOT include trivial tests that already pass before the feature is implemented.
    - Do NOT use network calls, external binaries, or flaky timing assertions."""
@@ -66,17 +66,33 @@ def _read_bounded(path: Path, max_chars: int) -> str:
     return text[:max_chars] + "\n# ... [truncated for context budget] ...\n"
 
 
+def _find_top_level_inits(repo_path: Path) -> list[Path]:
+    """Locate package top-level ``__init__.py`` files cleanly for any Python layout."""
+    candidates: list[Path] = []
+    src_dir = repo_path / "src"
+    if src_dir.is_dir():
+        candidates.extend(sorted(src_dir.glob("*/__init__.py")))
+    for child in sorted(repo_path.iterdir()):
+        if child.is_dir() and child.name not in {"tests", "test", "src", ".git", ".venv", "venv"}:
+            init_file = child / "__init__.py"
+            if init_file.is_file():
+                candidates.append(init_file)
+    root_init = repo_path / "__init__.py"
+    if root_init.is_file():
+        candidates.append(root_init)
+    return candidates
+
+
 def _build_source_context(repo_path: Path, task: PlannedTask) -> str:
     sections: list[str] = []
-    # Always include package __init__.py so top-level exports are exact.
-    for init_rel in ("src/click/__init__.py", "__init__.py"):
-        init_path = repo_path / init_rel
-        if init_path.is_file() and init_rel not in task.target_files:
+    # Always include package top-level __init__.py so exports are exact.
+    for init_path in _find_top_level_inits(repo_path)[:2]:
+        init_rel = init_path.relative_to(repo_path).as_posix()
+        if init_rel not in task.target_files:
             sections.append(
                 f"=== PACKAGE TOP-LEVEL EXPORTS ({init_rel}) ===\n"
                 + _read_bounded(init_path, max_chars=8_000)
             )
-            break
 
     for rel in task.target_files:
         full = repo_path / rel
@@ -142,7 +158,7 @@ def repair_task(
         "Fix the root cause so that:\n"
         "1. Every FileEdit.search matches verbatim in the target file below.\n"
         "2. Against the UNMODIFIED repo, ALL tests in test_code FAIL (0 passed).\n"
-        "3. Against the PATCHED repo, ALL tests in test_code PASS AND all existing click tests PASS.\n"
+        "3. Against the PATCHED repo, ALL tests in test_code PASS AND all existing repository tests PASS.\n"
         "4. Preserve passing tests and only adjust the broken test assertion or implementation line shown in Failure Output.\n"
         "5. instruction_md stays completely consistent with the implementation and tests.\n\n"
         f"{source_context}\n"

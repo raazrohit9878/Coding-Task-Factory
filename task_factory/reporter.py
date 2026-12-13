@@ -6,8 +6,54 @@ import json
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from task_factory.verifier import VerifiedTask
+
+
+def write_run_manifest(
+    output_dir: Path,
+    *,
+    repo_url: str,
+    repo_slug: str,
+    base_commit: str,
+    python_version: str,
+    install_command: str,
+    test_runner: str,
+    test_paths: list[str],
+    models: dict[str, Any],
+    limits: dict[str, Any],
+    allowed_failures: list[str],
+    started_at: str,
+    finished_at: str,
+    task_ids: list[str],
+) -> Path:
+    """Write ``run_manifest.json`` capturing provenance, env detection, models, and timestamps."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_dir / "run_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "repo_url": repo_url,
+                "repo_slug": repo_slug,
+                "base_commit": base_commit,
+                "python_version": python_version,
+                "install_command": install_command,
+                "test_runner": test_runner,
+                "test_paths": test_paths,
+                "models": models,
+                "limits": limits,
+                "allowed_baseline_failures": allowed_failures,
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "task_ids": task_ids,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return manifest_path
 
 
 def write_validation_reports(

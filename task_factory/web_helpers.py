@@ -27,37 +27,64 @@ CLICK_REPO_URL = "https://github.com/pallets/click.git"
 CLICK_TAG = "8.5.1"
 
 
+def _find_task_dir(task_id: str) -> Path | None:
+    if not GENERATED_TASKS_DIR.is_dir():
+        return None
+    direct = GENERATED_TASKS_DIR / task_id
+    if (direct / "task.toml").is_file():
+        return direct
+    for sub in sorted(GENERATED_TASKS_DIR.iterdir()):
+        if sub.is_dir():
+            cand = sub / task_id
+            if (cand / "task.toml").is_file():
+                return cand
+    return None
+
+
 def load_validation_report() -> dict[str, Any]:
-    """Load the generated validation_report.json payload."""
-    report_path = GENERATED_TASKS_DIR / "validation_report.json"
-    if not report_path.is_file():
-        return {"tasks": []}
-    return json.loads(report_path.read_text(encoding="utf-8"))
+    """Load the generated validation_report.json payload (supporting nested repo folders)."""
+    candidates = [GENERATED_TASKS_DIR / "validation_report.json"]
+    if GENERATED_TASKS_DIR.is_dir():
+        candidates.extend(sorted(GENERATED_TASKS_DIR.glob("*/validation_report.json")))
+    for report_path in candidates:
+        if report_path.is_file():
+            return json.loads(report_path.read_text(encoding="utf-8"))
+    return {"tasks": []}
 
 
 def load_validation_markdown() -> str:
-    """Read VALIDATION_REPORT.md if present."""
-    md_path = GENERATED_TASKS_DIR / "VALIDATION_REPORT.md"
-    if not md_path.is_file():
-        return ""
-    return md_path.read_text(encoding="utf-8")
+    """Read VALIDATION_REPORT.md if present (supporting nested repo folders)."""
+    candidates = [GENERATED_TASKS_DIR / "VALIDATION_REPORT.md"]
+    if GENERATED_TASKS_DIR.is_dir():
+        candidates.extend(sorted(GENERATED_TASKS_DIR.glob("*/VALIDATION_REPORT.md")))
+    for md_path in candidates:
+        if md_path.is_file():
+            return md_path.read_text(encoding="utf-8")
+    return ""
 
 
 def list_generated_task_ids() -> list[str]:
     """Return sorted Harbor task directory names under generated_tasks/."""
     if not GENERATED_TASKS_DIR.is_dir():
         return []
-    return sorted(
-        p.name for p in GENERATED_TASKS_DIR.iterdir()
-        if p.is_dir() and p.name.startswith("click__")
-    )
+    found: list[str] = []
+    for p in sorted(GENERATED_TASKS_DIR.iterdir()):
+        if not p.is_dir():
+            continue
+        if (p / "task.toml").is_file():
+            found.append(p.name)
+        else:
+            for child in sorted(p.iterdir()):
+                if child.is_dir() and (child / "task.toml").is_file():
+                    found.append(child.name)
+    return found
 
 
 def load_task_package(task_id: str) -> dict[str, Any]:
     """Read inspectable files for a single generated Harbor task package."""
-    task_dir = GENERATED_TASKS_DIR / task_id
-    if not task_dir.is_dir():
-        raise FileNotFoundError(f"Task package not found: {task_dir}")
+    task_dir = _find_task_dir(task_id)
+    if task_dir is None or not task_dir.is_dir():
+        raise FileNotFoundError(f"Task package not found: {task_id}")
 
     task_toml_text = _read_text(task_dir / "task.toml")
     task_toml = tomllib.loads(task_toml_text) if task_toml_text else {}
