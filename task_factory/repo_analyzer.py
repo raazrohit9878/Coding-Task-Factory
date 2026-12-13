@@ -193,7 +193,7 @@ def _directory_size_mb(path: Path) -> float:
 
 def _git_output(repo_path: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(repo_path), *args],
+        ["git", "-c", "safe.directory=*", "-C", str(repo_path), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -218,7 +218,7 @@ def prepare_repo(
     try:
         if (clone_dir / ".git").exists():
             subprocess.run(
-                ["git", "-C", str(clone_dir), "fetch", "--tags", "origin"],
+                ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "fetch", "--tags", "origin"],
                 check=True,
                 capture_output=True,
                 text=True,
@@ -248,20 +248,20 @@ def prepare_repo(
     clean_ref = ref.strip() if ref else ""
     if clean_ref:
         proc = subprocess.run(
-            ["git", "-C", str(clone_dir), "checkout", "--force", clean_ref],
+            ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "checkout", "--force", clean_ref],
             capture_output=True,
             text=True,
         )
         if proc.returncode != 0:
             try:
                 subprocess.run(
-                    ["git", "-C", str(clone_dir), "fetch", "origin", clean_ref],
+                    ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "fetch", "origin", clean_ref],
                     check=True,
                     capture_output=True,
                     text=True,
                 )
                 subprocess.run(
-                    ["git", "-C", str(clone_dir), "checkout", "--force", "FETCH_HEAD"],
+                    ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "checkout", "--force", "FETCH_HEAD"],
                     check=True,
                     capture_output=True,
                     text=True,
@@ -275,13 +275,13 @@ def prepare_repo(
     else:
         # Reset to remote default branch HEAD when no explicit ref is specified
         head_ref = subprocess.run(
-            ["git", "-C", str(clone_dir), "rev-parse", "--verify", "origin/HEAD"],
+            ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "rev-parse", "--verify", "origin/HEAD"],
             capture_output=True,
             text=True,
         )
         if head_ref.returncode == 0:
             subprocess.run(
-                ["git", "-C", str(clone_dir), "checkout", "--force", "origin/HEAD"],
+                ["git", "-c", "safe.directory=*", "-C", str(clone_dir), "checkout", "--force", "origin/HEAD"],
                 capture_output=True,
                 text=True,
             )

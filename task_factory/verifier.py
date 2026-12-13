@@ -117,12 +117,20 @@ def _run_cmd(
 
 def _create_isolated_checkout(repo_path: Path, base_commit: str, dest: Path) -> None:
     src_repo = repo_path.resolve()
-    _run_cmd(
-        ["git", "clone", "--local", "--no-checkout", str(src_repo), str(dest)],
-        cwd=src_repo,
-        check=True,
-    )
-    _run_cmd(["git", "-C", str(dest), "checkout", "--force", base_commit], cwd=dest, check=True)
+    try:
+        _run_cmd(
+            ["git", "-c", "safe.directory=*", "clone", "--no-hardlinks", "--no-checkout", str(src_repo), str(dest)],
+            cwd=src_repo,
+            check=True,
+        )
+        _run_cmd(
+            ["git", "-c", "safe.directory=*", "-C", str(dest), "checkout", "--force", base_commit],
+            cwd=dest,
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise RuntimeError(f"Isolated git checkout failed for {src_repo.name}@{base_commit[:12]}: {detail}") from exc
     cached_nm = src_repo / "node_modules"
     dest_nm = dest / "node_modules"
     if cached_nm.is_dir() and not dest_nm.exists():
