@@ -50,7 +50,7 @@ GENERATED_TASKS_DIR = PROJECT_ROOT / "generated_tasks"
 LOCAL_REPO_DIR = PROJECT_ROOT / "repos" / "click"
 WORKDIR_ROOT = PROJECT_ROOT / "workdir"
 DEFAULT_REPO_URL = "https://github.com/pallets/click"
-DEFAULT_REPO_REF = "8.5.1"
+DEFAULT_REPO_REF = ""
 
 
 def _find_task_dir(task_id: str) -> Path | None:

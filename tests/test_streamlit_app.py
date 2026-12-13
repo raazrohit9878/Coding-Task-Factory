@@ -47,6 +47,7 @@ def test_factory_studio_wizard_validates_url_early() -> None:
     at.switch_page("app_pages/factory_studio.py").run()
     assert not at.exception
     assert any("Step 1 & 2" in s.value for s in at.subheader)
+    assert at.text_input(key="wiz_ref_input").value == ""
 
     at.text_input(key="wiz_url_input").set_value("http://gitlab.com/not/github").run()
     assert not at.exception

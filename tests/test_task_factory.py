@@ -283,3 +283,14 @@ def test_cli_supports_repo_url_and_deprecated_repo_alias() -> None:
     a2 = parser.parse_args(["analyze", "--repo", "repos/click"])
     assert a2.repo == "repos/click"
     assert _build_dockerfile is not None
+
+
+def test_detect_environment_python_requirements_without_tests_dir(tmp_path: Path) -> None:
+    repo = tmp_path / "app_only"
+    repo.mkdir()
+    (repo / "app.py").write_text("def hello():\n    return 'hi'\n", encoding="utf-8")
+    (repo / "requirements.txt").write_text("fastapi>=0.110\n", encoding="utf-8")
+    env_spec = detect_environment(repo)
+    assert env_spec.language == "python"
+    assert "-r requirements.txt" in env_spec.install_command
+    assert "pytest" in env_spec.install_command

@@ -215,22 +215,29 @@ def prepare_repo(
     workdir_resolved.mkdir(parents=True, exist_ok=True)
     clone_dir = workdir_resolved / f"{owner}__{name}"
 
-    if (clone_dir / ".git").exists():
-        subprocess.run(
-            ["git", "-C", str(clone_dir), "fetch", "--tags", "origin"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    else:
-        if clone_dir.exists():
-            shutil.rmtree(clone_dir)
-        subprocess.run(
-            ["git", "clone", f"{canonical_url}.git", str(clone_dir)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+    try:
+        if (clone_dir / ".git").exists():
+            subprocess.run(
+                ["git", "-C", str(clone_dir), "fetch", "--tags", "origin"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        else:
+            if clone_dir.exists():
+                shutil.rmtree(clone_dir)
+            subprocess.run(
+                ["git", "clone", f"{canonical_url}.git", str(clone_dir)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise ValueError(
+            f"Git clone/fetch failed for {canonical_url}: {detail}. "
+            "Check that the repository exists, is public, and GitHub is reachable."
+        ) from exc
 
     size_mb = _directory_size_mb(clone_dir)
     if size_mb > max_repo_mb:
@@ -238,23 +245,43 @@ def prepare_repo(
             f"Repository {owner}/{name} is {size_mb:.1f} MB, exceeding max_repo_mb={max_repo_mb} MB."
         )
 
-    if ref:
-        clean_ref = ref.strip()
+    clean_ref = ref.strip() if ref else ""
+    if clean_ref:
         proc = subprocess.run(
             ["git", "-C", str(clone_dir), "checkout", "--force", clean_ref],
             capture_output=True,
             text=True,
         )
         if proc.returncode != 0:
+            try:
+                subprocess.run(
+                    ["git", "-C", str(clone_dir), "fetch", "origin", clean_ref],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                subprocess.run(
+                    ["git", "-C", str(clone_dir), "checkout", "--force", "FETCH_HEAD"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                detail = (exc.stderr or exc.stdout or str(exc)).strip()
+                raise ValueError(
+                    f"Could not find branch, tag, or commit {clean_ref!r} in {canonical_url} ({detail}). "
+                    "Clear the Tag/branch/SHA field to use the repository's default branch."
+                ) from exc
+    else:
+        # Reset to remote default branch HEAD when no explicit ref is specified
+        head_ref = subprocess.run(
+            ["git", "-C", str(clone_dir), "rev-parse", "--verify", "origin/HEAD"],
+            capture_output=True,
+            text=True,
+        )
+        if head_ref.returncode == 0:
             subprocess.run(
-                ["git", "-C", str(clone_dir), "fetch", "origin", clean_ref],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            subprocess.run(
-                ["git", "-C", str(clone_dir), "checkout", "--force", "FETCH_HEAD"],
-                check=True,
+                ["git", "-C", str(clone_dir), "checkout", "--force", "origin/HEAD"],
                 capture_output=True,
                 text=True,
             )
@@ -312,24 +339,6 @@ def _read_setup_cfg(repo_path: Path) -> configparser.ConfigParser:
         except configparser.Error:
             pass
     return cfg
-
-
-def _has_pytest_signals(repo_path: Path, pyproject: dict, setup_cfg: configparser.ConfigParser) -> bool:
-    if "pytest" in pyproject.get("tool", {}):
-        return True
-    if (repo_path / "pytest.ini").is_file():
-        return True
-    if setup_cfg.has_section("tool:pytest") or setup_cfg.has_section("pytest"):
-        return True
-    tox_ini = repo_path / "tox.ini"
-    if tox_ini.is_file() and "pytest" in tox_ini.read_text(encoding="utf-8", errors="ignore"):
-        return True
-    tests_dir = repo_path / "tests"
-    if tests_dir.is_dir() and any(tests_dir.rglob("test_*.py")):
-        return True
-    if any(repo_path.glob("test_*.py")):
-        return True
-    return False
 
 
 def _detect_polyglot_environment(repo_path: Path, language: str) -> EnvironmentSpec:
@@ -404,20 +413,6 @@ def detect_environment(repo_path: Path) -> EnvironmentSpec:
         else {}
     )
     setup_cfg = _read_setup_cfg(repo_path)
-
-    if not _has_pytest_signals(repo_path, pyproject, setup_cfg):
-        # Allow standalone Python scripts/projects by installing pytest as runner
-        test_paths = [tp for tp in ("tests", "test") if (repo_path / tp).is_dir()] or ["."]
-        return EnvironmentSpec(
-            python_version=DEFAULT_PYTHON_VERSION,
-            docker_base_image=f"python:{DEFAULT_PYTHON_VERSION}-slim",
-            install_command="pip install --no-cache-dir pytest",
-            test_runner="pytest",
-            test_paths=test_paths,
-            pythonpath_entries=["src"] if (repo_path / "src").is_dir() else [],
-            language="python",
-            feature_test_ext=".py",
-        )
 
     project_meta = pyproject.get("project", {})
     requires_python = str(project_meta.get("requires-python", ""))

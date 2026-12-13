@@ -55,7 +55,7 @@ with st.container(border=True):
         repo_ref = st.text_input(
             "Tag, branch, or commit SHA",
             value=st.session_state.wizard_ref,
-            placeholder="main or v1.0.0",
+            placeholder="optional (blank = default branch)",
             key="wiz_ref_input",
         )
     with c_allow:
