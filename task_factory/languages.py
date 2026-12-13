@@ -540,6 +540,16 @@ def _parse_marker_or_tap_output(output: str, returncode: int, fallback_label: st
             failing.append(m_tap_fail.group(1).strip())
             continue
 
+        # Node --test spec output: "✔ test name (1.2ms)" / "✖ test name (2.3ms)"
+        m_spec_ok = re.match(r"^[✔✓]\s+(.+?)(?:\s+\([0-9.]+m?s\))?$", stripped)
+        if m_spec_ok:
+            passing.append(m_spec_ok.group(1).strip())
+            continue
+        m_spec_fail = re.match(r"^[✖✕]\s+(.+?)(?:\s+\([0-9.]+m?s\))?$", stripped)
+        if m_spec_fail:
+            failing.append(m_spec_fail.group(1).strip())
+            continue
+
     # Deduplicate preserving order
     passing = list(dict.fromkeys(passing))
     failing = list(dict.fromkeys(failing))
@@ -632,6 +642,51 @@ def _docker_fallback_run(
     )
 
 
+def _resolve_host_exe(cmd_name: str) -> str | None:
+    """Resolve executable on PATH, preferring .cmd/.exe over .ps1 on Windows."""
+    if os.name == "nt":
+        for suffix in (".exe", ".cmd", ".bat"):
+            cand = shutil.which(f"{cmd_name}{suffix}") if not cmd_name.lower().endswith(suffix) else shutil.which(cmd_name)
+            if cand and not cand.lower().endswith(".ps1"):
+                return cand
+    found = shutil.which(cmd_name)
+    if found and found.lower().endswith(".ps1"):
+        return None
+    return found
+
+
+def prepare_repo_dependencies(repo_path: Path, env_spec: EnvironmentSpec) -> None:
+    """Pre-install cached repo dependencies (e.g. node_modules) once before isolated verification."""
+    pkg_json = repo_path / "package.json"
+    if pkg_json.is_file() and not (repo_path / "node_modules").exists():
+        try:
+            pkg = json.loads(pkg_json.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pkg = {}
+        has_npm_deps = bool(pkg.get("dependencies") or pkg.get("devDependencies"))
+        if has_npm_deps:
+            npm_bin = _resolve_host_exe("npm")
+            if npm_bin:
+                print(f"    [Deps] Installing npm packages in {repo_path.name}...", flush=True)
+                subprocess.run(
+                    [npm_bin, "install", "--no-audit", "--no-fund"],
+                    cwd=str(repo_path),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=300,
+                )
+    if env_spec.language == "go" and (repo_path / "go.mod").is_file():
+        go_bin = _resolve_host_exe("go")
+        if go_bin:
+            subprocess.run([go_bin, "mod", "download"], cwd=str(repo_path), capture_output=True, timeout=180)
+    if env_spec.language == "rust" and (repo_path / "Cargo.toml").is_file():
+        cargo_bin = _resolve_host_exe("cargo")
+        if cargo_bin:
+            subprocess.run([cargo_bin, "fetch"], cwd=str(repo_path), capture_output=True, timeout=180)
+
+
 def _run_shell_or_docker(
     worktree: Path,
     cmd_args: list[str],
@@ -640,7 +695,7 @@ def _run_shell_or_docker(
     timeout_sec: int,
     shell_fallback: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    exe = shutil.which(cmd_args[0])
+    exe = _resolve_host_exe(cmd_args[0])
     if exe:
         actual = [exe, *cmd_args[1:]]
         return subprocess.run(

@@ -22,6 +22,7 @@ from task_factory.languages import (
     TestSummary,
     feature_test_relpath,
     generate_text_mutants,
+    prepare_repo_dependencies,
     run_polyglot_feature_tests,
     run_polyglot_regression_tests,
     validate_feature_test_syntax,
@@ -115,12 +116,24 @@ def _run_cmd(
 
 
 def _create_isolated_checkout(repo_path: Path, base_commit: str, dest: Path) -> None:
+    src_repo = repo_path.resolve()
     _run_cmd(
-        ["git", "clone", "--local", "--no-checkout", str(repo_path), str(dest)],
-        cwd=repo_path,
+        ["git", "clone", "--local", "--no-checkout", str(src_repo), str(dest)],
+        cwd=src_repo,
         check=True,
     )
     _run_cmd(["git", "-C", str(dest), "checkout", "--force", base_commit], cwd=dest, check=True)
+    cached_nm = src_repo / "node_modules"
+    dest_nm = dest / "node_modules"
+    if cached_nm.is_dir() and not dest_nm.exists():
+        if os.name == "nt":
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(dest_nm), str(cached_nm)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            dest_nm.symlink_to(cached_nm, target_is_directory=True)
 
 
 def validate_relative_repo_path(root: Path, raw_path: str) -> Path:
@@ -355,6 +368,7 @@ def run_baseline_gate(
     timeout_sec: int = 300,
 ) -> tuple[list[str], PytestSummary]:
     """Verify full baseline suite on an isolated checkout at ``base_commit``."""
+    prepare_repo_dependencies(repo_path, env_spec)
     with tempfile.TemporaryDirectory(prefix="baseline_gate_") as tmp_root:
         tmp_path = Path(tmp_root)
         worktree = tmp_path / "repo"

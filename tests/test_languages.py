@@ -12,7 +12,11 @@ import pytest
 
 from task_factory import cli
 from task_factory.config import FactoryConfig
-from task_factory.languages import generate_text_mutants
+from task_factory.languages import (
+    _parse_marker_or_tap_output,
+    _resolve_host_exe,
+    generate_text_mutants,
+)
 from task_factory.packager import package_harbor_task
 from task_factory.planner import PlannedTask
 from task_factory.repo_analyzer import (
@@ -348,3 +352,22 @@ def test_generate_text_mutants_operators() -> None:
     muts = generate_text_mutants(src, {2, 3}, max_mutants=2)
     assert len(muts) == 2
     assert "!=" in muts[0][1]
+
+
+def test_parse_node_spec_output_and_npm_exe() -> None:
+    """Node spec reporter check/cross markers yield exact pass/fail counts and names."""
+    sample = (
+        "✔ first check (1.2ms)\n"
+        "✔ second check (0.5ms)\n"
+        "✖ broken case (3.1ms)\n"
+    )
+    summary = _parse_marker_or_tap_output(sample, 1, "npm test")
+    assert summary.total == 3
+    assert summary.passed == 2
+    assert summary.failed == 1
+    assert summary.passing_nodeids == ["first check", "second check"]
+    assert summary.failing_nodeids == ["broken case"]
+
+    npm_exe = _resolve_host_exe("npm")
+    if npm_exe is not None:
+        assert not npm_exe.lower().endswith(".ps1")
