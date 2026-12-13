@@ -180,9 +180,10 @@ def run_blind_solver_gate(
     """Run ``attempts`` blind solver tries seeing ONLY instruction.md + baseline repo."""
     from task_factory.verifier import (
         _create_isolated_checkout,
-        _run_pytest_with_junit,
         apply_edits_to_tree,
         compute_reward,
+        run_feature_tests,
+        run_regression_tests,
     )
 
     if attempts < 1:
@@ -227,15 +228,15 @@ def run_blind_solver_gate(
             dest_test.parent.mkdir(parents=True, exist_ok=True)
             dest_test.write_text(test_code, encoding="utf-8", newline="\n")
 
-            feat_sum = _run_pytest_with_junit(
-                worktree, python_exe, [feature_test_rel], tmp_path / "feat.xml",
+            feat_sum = run_feature_tests(
+                worktree, python_exe, feature_test_rel, tmp_path / "feat.xml",
                 env_spec=env_spec, timeout_sec=timeout_sec,
             )
             reg_targets = env_spec.test_paths if env_spec and env_spec.test_paths else ["tests"]
-            extra = [f"--ignore={feature_test_rel}"] + [f"--deselect={n}" for n in excluded_set]
-            reg_sum = _run_pytest_with_junit(
+            reg_sum = run_regression_tests(
                 worktree, python_exe, reg_targets, tmp_path / "reg.xml",
-                extra_args=extra, env_spec=env_spec, timeout_sec=timeout_sec,
+                feature_test_rel=feature_test_rel, excluded_set=excluded_set,
+                env_spec=env_spec, timeout_sec=timeout_sec,
             )
             reward = compute_reward(feat_sum, reg_sum)
             ok = reward == 1.0

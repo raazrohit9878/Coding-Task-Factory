@@ -37,9 +37,10 @@ from task_factory.verifier import (
     VerifiedTask,
     _create_isolated_checkout,
     _run_cmd,
-    _run_pytest_with_junit,
     compute_reward,
     run_baseline_gate,
+    run_feature_tests,
+    run_regression_tests,
     synthesize_and_verify_task,
     validate_patch_paths,
 )
@@ -148,7 +149,15 @@ def load_task_package(task_id: str) -> dict[str, Any]:
 
     task_toml_text = _read_text(task_dir / "task.toml")
     task_toml = tomllib.loads(task_toml_text) if task_toml_text else {}
-    feature_files = sorted((task_dir / "tests").glob("test_feature_*.py"))
+    cfg_path = task_dir / "tests" / "test_config.json"
+    cfg_json = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    configured_feat = str(cfg_json.get("feature_test_file") or "")
+    if configured_feat and (task_dir / "tests" / configured_feat).is_file():
+        feature_files = [task_dir / "tests" / configured_feat]
+    else:
+        feature_files = sorted((task_dir / "tests").glob("test_feature_*")) or sorted(
+            (task_dir / "tests").glob("TestFeature*")
+        )
     feature_test_name = feature_files[0].name if feature_files else "test_feature.py"
 
     fail_to_pass = _read_json_list(task_dir / "tests" / "fail_to_pass.json")
@@ -352,6 +361,7 @@ def run_wizard_verify_single(
         repo_slug=analysis.repo_slug,
         repo_url=analysis.repo_url,
         repo_license=analysis.license_name,
+        language=analysis.environment.language,
         python_version=analysis.environment.python_version,
         docker_base_image=analysis.environment.docker_base_image,
         install_command=analysis.environment.install_command,
@@ -427,22 +437,22 @@ def evaluate_user_submission(
         dest_test.parent.mkdir(parents=True, exist_ok=True)
         dest_test.write_text(pkg["feature_test_code"], encoding="utf-8", newline="\n")
 
-        feat_summary = _run_pytest_with_junit(
+        feat_summary = run_feature_tests(
             worktree,
             Path(sys.executable),
-            [rel_test],
+            rel_test,
             tmp_path / "feat.xml",
             env_spec=env_spec,
         )
         allowed = set(pkg.get("allowed_failures") or [])
         reg_targets = env_spec.test_paths if env_spec and env_spec.test_paths else ["tests"]
-        extra = [f"--ignore={rel_test}"] + [f"--deselect={n}" for n in allowed]
-        reg_summary = _run_pytest_with_junit(
+        reg_summary = run_regression_tests(
             worktree,
             Path(sys.executable),
             reg_targets,
             tmp_path / "reg.xml",
-            extra_args=extra,
+            feature_test_rel=rel_test,
+            excluded_set=allowed,
             env_spec=env_spec,
         )
         reward = compute_reward(feat_summary, reg_summary)

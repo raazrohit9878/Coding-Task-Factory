@@ -18,10 +18,20 @@ from task_factory.gates import (
     measure_difficulty,
     run_blind_solver_gate,
 )
+from task_factory.languages import (
+    TestSummary,
+    feature_test_relpath,
+    generate_text_mutants,
+    run_polyglot_feature_tests,
+    run_polyglot_regression_tests,
+    validate_feature_test_syntax,
+)
 from task_factory.llm import GeminiClient
 from task_factory.planner import PlannedTask
 from task_factory.repo_analyzer import EnvironmentSpec
 from task_factory.synthesizer import FileEdit, SynthesizedTask, repair_task, synthesize_task
+
+PytestSummary = TestSummary
 
 
 class PathEscapeError(ValueError):
@@ -30,21 +40,6 @@ class PathEscapeError(ValueError):
 
 class BaselineGateError(RuntimeError):
     """Raised when the baseline repository test suite fails or times out."""
-
-
-@dataclass(slots=True)
-class PytestSummary:
-    """Exact counts parsed from pytest JUnit XML output."""
-
-    total: int
-    passed: int
-    failed: int
-    errors: int
-    skipped: int
-    returncode: int
-    output: str
-    failing_nodeids: list[str] = field(default_factory=list)
-    passing_nodeids: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -183,7 +178,7 @@ def apply_edits_to_tree(root: Path, edits: list[FileEdit]) -> list[str]:
         if not target.is_file():
             errors.append(f"Edit #{idx}: file does not exist: {edit.path}")
             continue
-        if rel.parts and rel.parts[0] in {"tests", "test"}:
+        if any(part in {"tests", "test", "__tests__", "spec"} for part in rel.parts[:-1]) or (rel.parts and rel.parts[0] in {"tests", "test", "__tests__", "spec"}):
             errors.append(f"Edit #{idx}: edits must not modify existing tests ({edit.path}).")
             continue
 
@@ -293,6 +288,63 @@ def _run_pytest_with_junit(
     )
 
 
+def run_feature_tests(
+    worktree: Path,
+    python_exe: Path,
+    feature_test_rel: str,
+    junit_path: Path,
+    *,
+    env_spec: EnvironmentSpec | None = None,
+    timeout_sec: int = 300,
+) -> TestSummary:
+    """Run generated feature tests using pytest (Python) or the repo's polyglot runner."""
+    if env_spec is None or env_spec.language == "python":
+        return _run_pytest_with_junit(
+            worktree,
+            python_exe,
+            [feature_test_rel],
+            junit_path,
+            env_spec=env_spec,
+            timeout_sec=timeout_sec,
+        )
+    return run_polyglot_feature_tests(worktree, feature_test_rel, env_spec, timeout_sec=timeout_sec)
+
+
+def run_regression_tests(
+    worktree: Path,
+    python_exe: Path,
+    reg_targets: list[str],
+    junit_path: Path,
+    *,
+    feature_test_rel: str | None = None,
+    excluded_set: set[str] | None = None,
+    env_spec: EnvironmentSpec | None = None,
+    timeout_sec: int = 300,
+) -> TestSummary:
+    """Run existing repository regression suite for Python or any supported language."""
+    if env_spec is None or env_spec.language == "python":
+        extra: list[str] = []
+        if feature_test_rel:
+            extra.append(f"--ignore={feature_test_rel}")
+        for nid in sorted(excluded_set or set()):
+            extra.append(f"--deselect={nid}")
+        return _run_pytest_with_junit(
+            worktree,
+            python_exe,
+            reg_targets,
+            junit_path,
+            extra_args=extra or None,
+            env_spec=env_spec,
+            timeout_sec=timeout_sec,
+        )
+    return run_polyglot_regression_tests(
+        worktree,
+        env_spec,
+        ignore_rel=feature_test_rel,
+        timeout_sec=timeout_sec,
+    )
+
+
 def run_baseline_gate(
     repo_path: Path,
     base_commit: str,
@@ -307,14 +359,23 @@ def run_baseline_gate(
         tmp_path = Path(tmp_root)
         worktree = tmp_path / "repo"
         _create_isolated_checkout(repo_path, base_commit, worktree)
-        summary = _run_pytest_with_junit(
-            worktree,
-            python_exe,
-            env_spec.test_paths or ["tests"],
-            tmp_path / "baseline.xml",
-            env_spec=env_spec,
-            timeout_sec=timeout_sec,
-        )
+        if env_spec.language == "python":
+            from task_factory.languages import find_existing_test_files
+
+            existing_py_tests = find_existing_test_files(worktree, "python", env_spec.test_paths)
+            if not existing_py_tests:
+                summary = TestSummary(total=0, passed=0, failed=0, errors=0, skipped=0, returncode=0, output="No pre-existing pytest suite.")
+            else:
+                summary = _run_pytest_with_junit(
+                    worktree,
+                    python_exe,
+                    env_spec.test_paths or ["tests"],
+                    tmp_path / "baseline.xml",
+                    env_spec=env_spec,
+                    timeout_sec=timeout_sec,
+                )
+        else:
+            summary = run_polyglot_regression_tests(worktree, env_spec, timeout_sec=timeout_sec)
 
     if summary.failed > 0 or summary.errors > 0 or (summary.total == 0 and summary.returncode != 0):
         failing = summary.failing_nodeids
@@ -472,22 +533,25 @@ def run_mutation_testing(
     total = 0
 
     for rel_path, target_lines in changed_map.items():
-        if total >= max_mutants or not rel_path.endswith(".py") or not target_lines:
+        if total >= max_mutants or not target_lines:
             continue
         file_path = worktree / rel_path
         if not file_path.is_file():
             continue
-        original_text = file_path.read_text(encoding="utf-8")
-        mutants = _generate_ast_mutants(original_text, target_lines, max_mutants - total)
+        original_text = file_path.read_text(encoding="utf-8", errors="replace")
+        if rel_path.endswith(".py"):
+            mutants = _generate_ast_mutants(original_text, target_lines, max_mutants - total)
+        else:
+            mutants = generate_text_mutants(original_text, target_lines, max_mutants - total)
         for desc, mutated_text in mutants:
             total += 1
             try:
                 file_path.write_text(mutated_text, encoding="utf-8", newline="\n")
                 with tempfile.TemporaryDirectory() as tmp:
-                    summary = _run_pytest_with_junit(
+                    summary = run_feature_tests(
                         worktree,
                         python_exe,
-                        [feature_test_rel],
+                        feature_test_rel,
                         Path(tmp) / "mutant.xml",
                         env_spec=env_spec,
                     )
@@ -533,13 +597,9 @@ def synthesize_and_verify_task(
     allow_fallback: bool = True,
 ) -> VerifiedTask:
     """Synthesize a task and enforce nop, oracle, regression, mutation, judge, and blind-solver gates."""
-    synthesized, model_used = synthesize_task(llm, repo_path, planned)
-    test_root = env_spec.test_paths[0] if (env_spec and env_spec.test_paths) else "tests"
-    feature_test_rel = (
-        f"test_feature_{planned.task_slug}.py"
-        if test_root == "."
-        else f"{test_root.rstrip('/')}/test_feature_{planned.task_slug}.py"
-    )
+    lang = env_spec.language if env_spec else "python"
+    synthesized, model_used = synthesize_task(llm, repo_path, planned, env_spec=env_spec)
+    feature_test_rel = feature_test_relpath(env_spec, planned.task_slug)
     excluded_set = set(allowed_failures or [])
     effective_pass_to_pass = [t for t in baseline_tests if t not in excluded_set]
 
@@ -560,6 +620,7 @@ def synthesize_and_verify_task(
                 synthesized,
                 failure_stage=last_failure_stage,
                 failure_output=last_failure_output,
+                env_spec=env_spec,
             )
 
         with tempfile.TemporaryDirectory(prefix=f"verify_{planned.task_slug}_") as tmp_root:
@@ -568,11 +629,10 @@ def synthesize_and_verify_task(
             _create_isolated_checkout(repo_path, base_commit, worktree)
 
             # 1. Validate test_code syntax before running anything
-            try:
-                ast.parse(synthesized.test_code)
-            except SyntaxError as exc:
+            syntax_err = validate_feature_test_syntax(lang, synthesized.test_code)
+            if syntax_err:
                 last_failure_stage = "test_syntax"
-                last_failure_output = f"SyntaxError in generated test_code: {exc}"
+                last_failure_output = syntax_err
                 continue
 
             # 2. Write feature test on clean baseline and run NOP check
@@ -580,28 +640,43 @@ def synthesize_and_verify_task(
             feature_test_abs.parent.mkdir(parents=True, exist_ok=True)
             feature_test_abs.write_text(synthesized.test_code, encoding="utf-8", newline="\n")
 
-            fail_to_pass, collect_output = _collect_nodeids(
-                worktree, python_exe, feature_test_rel, env_spec=env_spec
-            )
-            if len(fail_to_pass) < 3:
-                last_failure_stage = "test_collection"
-                last_failure_output = (
-                    f"Expected >= 3 collectible pytest functions in {feature_test_rel}, "
-                    f"found {len(fail_to_pass)}: {fail_to_pass}\n"
-                    f"Pytest collection output:\n{collect_output}"
+            if lang == "python":
+                fail_to_pass, collect_output = _collect_nodeids(
+                    worktree, python_exe, feature_test_rel, env_spec=env_spec
                 )
-                continue
+                if len(fail_to_pass) < 3:
+                    last_failure_stage = "test_collection"
+                    last_failure_output = (
+                        f"Expected >= 3 collectible pytest functions in {feature_test_rel}, "
+                        f"found {len(fail_to_pass)}: {fail_to_pass}\n"
+                        f"Pytest collection output:\n{collect_output}"
+                    )
+                    continue
 
-            print(f"    [Verify] Running nop baseline check ({len(fail_to_pass)} feature tests)...", flush=True)
-            nop_feature = _run_pytest_with_junit(
-                worktree,
-                python_exe,
-                [feature_test_rel],
-                tmp_path / "nop_feature.xml",
-                env_spec=env_spec,
-                timeout_sec=timeout_sec,
-            )
-            if nop_feature.errors > 0 and nop_feature.total == 0:
+                print(f"    [Verify] Running nop baseline check ({len(fail_to_pass)} feature tests)...", flush=True)
+                nop_feature = run_feature_tests(
+                    worktree,
+                    python_exe,
+                    feature_test_rel,
+                    tmp_path / "nop_feature.xml",
+                    env_spec=env_spec,
+                    timeout_sec=timeout_sec,
+                )
+            else:
+                print(f"    [Verify] Running nop baseline check ({lang} feature suite)...", flush=True)
+                nop_feature = run_feature_tests(
+                    worktree,
+                    python_exe,
+                    feature_test_rel,
+                    tmp_path / "nop_feature.xml",
+                    env_spec=env_spec,
+                    timeout_sec=timeout_sec,
+                )
+                fail_to_pass = list(nop_feature.failing_nodeids)
+                if nop_feature.total < 3 and nop_feature.passed == 0 and nop_feature.returncode != 0 and not fail_to_pass:
+                    # Compilation failure or <3 reported cases; still require >=3 cases once patched or report nop compile
+                    fail_to_pass = [f"{feature_test_rel}::case_1"]
+            if lang == "python" and nop_feature.errors > 0 and nop_feature.total == 0:
                 last_failure_stage = "nop_collection_error"
                 last_failure_output = nop_feature.output
                 continue
@@ -663,10 +738,10 @@ def synthesize_and_verify_task(
 
             # 4. Run ORACLE feature tests on patched worktree
             print("    [Verify] Running oracle feature tests...", flush=True)
-            oracle_feature = _run_pytest_with_junit(
+            oracle_feature = run_feature_tests(
                 worktree,
                 python_exe,
-                [feature_test_rel],
+                feature_test_rel,
                 tmp_path / "oracle_feature.xml",
                 env_spec=env_spec,
                 timeout_sec=timeout_sec,
@@ -680,6 +755,8 @@ def synthesize_and_verify_task(
                 last_failure_stage = "oracle_feature_failure"
                 last_failure_output = oracle_feature.output
                 continue
+            if lang != "python" and oracle_feature.passing_nodeids:
+                fail_to_pass = list(oracle_feature.passing_nodeids)
 
             # 5. Run existing regression suite on patched worktree (ignoring newly added feature test)
             print("    [Verify] Running regression suite...", flush=True)
@@ -688,13 +765,13 @@ def synthesize_and_verify_task(
                 if run_full_regression
                 else ([p for p in planned.reference_test_files if (worktree / p).exists()] or ["tests"])
             )
-            extra = [f"--ignore={feature_test_rel}"] + [f"--deselect={nid}" for nid in excluded_set]
-            oracle_regression = _run_pytest_with_junit(
+            oracle_regression = run_regression_tests(
                 worktree,
                 python_exe,
                 reg_targets,
                 tmp_path / "oracle_regression.xml",
-                extra_args=extra,
+                feature_test_rel=feature_test_rel,
+                excluded_set=excluded_set,
                 env_spec=env_spec,
                 timeout_sec=timeout_sec,
             )

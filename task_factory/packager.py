@@ -10,6 +10,7 @@ from harbor.lint.task import lint_task
 from harbor.models.task.task import Task
 
 from task_factory.config import FactoryConfig
+from task_factory.languages import get_language_profile, to_pascal_case
 from task_factory.verifier import VerifiedTask
 
 _EVALUATOR_SCRIPT = '''"""In-container Harbor verifier computing feature + regression rewards."""
@@ -54,41 +55,91 @@ def _run_pytest(args: list[str], xml_path: Path) -> tuple[int, int, int, int, in
 
 def main() -> int:
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    feature_files = sorted(TESTS_DIR.glob("test_feature_*.py"))
-    if not feature_files:
-        (LOGS_DIR / "reward.txt").write_text("0.0\\n", encoding="utf-8")
-        return 1
+    cfg_path = TESTS_DIR / "test_config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {"language": "python"}
+    language = str(cfg.get("language", "python")).lower()
 
-    # Stage feature test files into repository test directory so conftest.py fixtures are discovered.
-    app_tests_dir = APP_DIR / "tests"
-    if not app_tests_dir.is_dir():
-        app_tests_dir = APP_DIR / "test" if (APP_DIR / "test").is_dir() else APP_DIR
-    staged_files: list[Path] = []
-    allowed_file = TESTS_DIR / "allowed_failures.json"
-    allowed_deselect: list[str] = []
-    if allowed_file.is_file():
-        allowed_deselect = [f"--deselect={nid}" for nid in json.loads(allowed_file.read_text(encoding="utf-8"))]
-    try:
-        for src_file in feature_files:
-            dest_file = app_tests_dir / src_file.name
-            shutil.copy2(src_file, dest_file)
-            staged_files.append(dest_file)
+    if language == "python":
+        feature_files = sorted(TESTS_DIR.glob("test_feature_*.py"))
+        if not feature_files:
+            (LOGS_DIR / "reward.txt").write_text("0.0\\n", encoding="utf-8")
+            return 1
 
-        staged_rels = [str(p.relative_to(APP_DIR)) for p in staged_files]
-        ignore_args = [f"--ignore={rel}" for rel in staged_rels]
-        reg_root = "tests" if (APP_DIR / "tests").is_dir() else ("test" if (APP_DIR / "test").is_dir() else ".")
+        app_tests_dir = APP_DIR / "tests"
+        if not app_tests_dir.is_dir():
+            app_tests_dir = APP_DIR / "test" if (APP_DIR / "test").is_dir() else APP_DIR
+        staged_files: list[Path] = []
+        allowed_file = TESTS_DIR / "allowed_failures.json"
+        allowed_deselect: list[str] = []
+        if allowed_file.is_file():
+            allowed_deselect = [f"--deselect={nid}" for nid in json.loads(allowed_file.read_text(encoding="utf-8"))]
+        try:
+            for src_file in feature_files:
+                dest_file = app_tests_dir / src_file.name
+                shutil.copy2(src_file, dest_file)
+                staged_files.append(dest_file)
 
-        feat_rc, f_total, f_passed, f_failed, f_errors, _ = _run_pytest(
-            staged_rels,
-            LOGS_DIR / "feature_junit.xml",
-        )
-        reg_rc, r_total, r_passed, r_failed, r_errors, r_skipped = _run_pytest(
-            [reg_root, *ignore_args, *allowed_deselect],
-            LOGS_DIR / "regression_junit.xml",
-        )
-    finally:
-        for staged in staged_files:
-            staged.unlink(missing_ok=True)
+            staged_rels = [str(p.relative_to(APP_DIR)) for p in staged_files]
+            ignore_args = [f"--ignore={rel}" for rel in staged_rels]
+            reg_root = "tests" if (APP_DIR / "tests").is_dir() else ("test" if (APP_DIR / "test").is_dir() else ".")
+
+            feat_rc, f_total, f_passed, f_failed, f_errors, _ = _run_pytest(
+                staged_rels,
+                LOGS_DIR / "feature_junit.xml",
+            )
+            reg_rc, r_total, r_passed, r_failed, r_errors, r_skipped = _run_pytest(
+                [reg_root, *ignore_args, *allowed_deselect],
+                LOGS_DIR / "regression_junit.xml",
+            )
+        finally:
+            for staged in staged_files:
+                staged.unlink(missing_ok=True)
+    else:
+        import re
+
+        fname = str(cfg.get("feature_test_file", ""))
+        src_test = TESTS_DIR / fname
+        if not fname or not src_test.is_file():
+            (LOGS_DIR / "reward.txt").write_text("0.0\\n", encoding="utf-8")
+            return 1
+        dest_dir = APP_DIR if language == "go" else (APP_DIR / "tests")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_test = dest_dir / fname
+        shutil.copy2(src_test, dest_test)
+        try:
+            rel_test = str(dest_test.relative_to(APP_DIR))
+            if language in {"javascript", "typescript", "web"}:
+                cmd = ["node", "--test", "--test-reporter=tap", rel_test]
+            elif language == "c":
+                cmd = ["sh", "-c", f"gcc -I. -Isrc -Iinclude {rel_test} $(find . -name '*.c' ! -path './tests/*' ! -name '{fname}' -exec grep -L 'main(' {{}} +) -lm -o /tmp/feat_bin && /tmp/feat_bin"]
+            elif language == "cpp":
+                cmd = ["sh", "-c", f"g++ -std=c++17 -I. -Isrc -Iinclude {rel_test} $(find . \\( -name '*.cpp' -o -name '*.cc' \\) ! -path './tests/*' ! -name '{fname}' -exec grep -L 'main(' {{}} +) -o /tmp/feat_bin && /tmp/feat_bin"]
+            elif language == "java":
+                cls_name = Path(fname).stem
+                cmd = ["sh", "-c", f"mkdir -p /tmp/jcls && javac -d /tmp/jcls $(find . -name '*.java' ! -path './tests/*') {rel_test} && java -cp /tmp/jcls {cls_name}"]
+            elif language == "go":
+                cmd = ["go", "test", "-v", "./..."]
+            elif language == "rust":
+                cmd = ["cargo", "test", "--test", Path(fname).stem]
+            else:
+                cmd = ["sh", "-c", str(cfg.get("test_runner", "true"))]
+
+            proc = subprocess.run(cmd, cwd=str(APP_DIR), capture_output=True, text=True)
+            print(proc.stdout)
+            print(proc.stderr, file=sys.stderr)
+            feat_rc = proc.returncode
+            out = proc.stdout + "\\n" + proc.stderr
+            passes = re.findall(r"^(?:PASS:|ok\\s+\\d+\\s+-)\\s*(.+)$", out, flags=re.MULTILINE)
+            fails = re.findall(r"^(?:FAIL:|not ok\\s+\\d+\\s+-)\\s*(.+)$", out, flags=re.MULTILINE)
+            if passes or fails:
+                f_passed, f_failed = len(passes), len(fails)
+                f_total = f_passed + f_failed
+                f_errors = 1 if (feat_rc != 0 and f_failed == 0) else 0
+            else:
+                f_total, f_passed, f_failed, f_errors = (1, 1, 0, 0) if feat_rc == 0 else (1, 0, 1, 0)
+            reg_rc, r_total, r_passed, r_failed, r_errors, r_skipped = (0, 0, 0, 0, 0, 0)
+        finally:
+            dest_test.unlink(missing_ok=True)
 
     if r_failed > 0 or r_errors > 0 or (r_total == 0 and reg_rc != 0):
         reward = 0.0
@@ -141,9 +192,10 @@ def _build_dockerfile(config: FactoryConfig, base_commit: str) -> str:
         if clone_url
         else f"WORKDIR /app\n# Local repository baseline commit: {base_commit}"
     )
+    sys_pkgs = "git less" if config.language == "python" else "git less python3"
     return (
         f"FROM {config.docker_base_image}\n\n"
-        "RUN apt-get update && apt-get install -y --no-install-recommends git less \\\n"
+        f"RUN apt-get update && apt-get install -y --no-install-recommends {sys_pkgs} \\\n"
         "    && rm -rf /var/lib/apt/lists/*\n\n"
         "WORKDIR /app\n\n"
         f"{clone_step} \\\n"
@@ -158,8 +210,8 @@ def _build_task_toml(config: FactoryConfig, verified: VerifiedTask, base_commit:
     title = verified.planned.title.replace('"', '\\"')
     install_escaped = config.install_command.replace('"', '\\"')
     measured_difficulty = verified.measured_difficulty or verified.planned.difficulty
-    keywords = json.dumps(["python", repo_name, verified.planned.subsystem, "feature-development"])
-    extra_meta = [f'generator_model = "{verified.model_used}"']
+    keywords = json.dumps([config.language, repo_name, verified.planned.subsystem, "feature-development"])
+    extra_meta = [f'language = "{config.language}"', f'generator_model = "{verified.model_used}"']
     if verified.gate_eval is not None:
         if verified.gate_eval.blind_solver_pass_rate is not None:
             extra_meta.append(f"blind_solver_pass_rate = {verified.gate_eval.blind_solver_pass_rate}")
@@ -249,9 +301,34 @@ def package_harbor_task(
     )
 
     # 5. tests/
-    feature_filename = f"test_feature_{slug}.py"
+    profile = get_language_profile(config.language)
+    if config.language == "java":
+        feature_filename = f"TestFeature{to_pascal_case(slug)}.java"
+    elif config.language == "csharp":
+        feature_filename = f"Feature{to_pascal_case(slug)}Tests.cs"
+    elif config.language == "php":
+        feature_filename = f"Feature{to_pascal_case(slug)}Test.php"
+    elif config.language == "go":
+        feature_filename = f"feature_{slug}_test.go"
+    else:
+        feature_filename = f"test_feature_{slug}{profile.feature_test_ext}"
+
     (tests_dir / feature_filename).write_text(
         verified.synthesized.test_code.rstrip() + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (tests_dir / "test_config.json").write_text(
+        json.dumps(
+            {
+                "language": config.language,
+                "test_runner": config.test_runner,
+                "feature_test_file": feature_filename,
+                "test_paths": config.test_paths,
+            },
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
         newline="\n",
     )

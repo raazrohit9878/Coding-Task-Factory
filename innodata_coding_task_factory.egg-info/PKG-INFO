@@ -1,0 +1,17 @@
+Metadata-Version: 2.4
+Name: innodata-coding-task-factory
+Version: 0.1.0
+Summary: Automated Harbor v0.25.x Coding Task Factory pipeline for Track 1
+Requires-Python: >=3.11
+Requires-Dist: harbor==0.25.*
+Requires-Dist: google-genai>=1.0.0
+Requires-Dist: python-dotenv>=1.0.0
+Requires-Dist: pydantic>=2.12.0
+Requires-Dist: pytest>=8.0.0
+Requires-Dist: rich>=14.0.0
+Provides-Extra: dev
+Requires-Dist: ruff>=0.4.0; extra == "dev"
+Requires-Dist: mypy>=1.10.0; extra == "dev"
+Requires-Dist: types-requests>=2.31.0; extra == "dev"
+Requires-Dist: streamlit>=1.57.0; extra == "dev"
+Requires-Dist: pandas>=2.0.0; extra == "dev"

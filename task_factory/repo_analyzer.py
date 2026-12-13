@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import configparser
+import json
 import re
 import shutil
 import subprocess
@@ -14,13 +15,21 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from task_factory.config import DEFAULT_MAX_REPO_MB, DEFAULT_PYTHON_VERSION
+from task_factory.languages import (
+    ALL_CODE_EXTENSIONS,
+    IGNORED_REPO_DIRS,
+    detect_primary_language,
+    find_existing_test_files,
+    get_language_profile,
+    summarize_source_file,
+)
 
 _GITHUB_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PY_VER_RE = re.compile(r"(\d+)\.(\d+)")
 
 
 class UnsupportedRepositoryError(ValueError):
-    """Raised when a repository is missing Python/pytest support or violates URL/size limits."""
+    """Raised when a repository contains no recognized code/build files or violates URL/size limits."""
 
 
 @dataclass(slots=True)
@@ -37,7 +46,7 @@ class PreparedRepo:
 
 @dataclass(slots=True)
 class EnvironmentSpec:
-    """Detected Python runtime, dependency installation, and pytest configuration."""
+    """Detected language runtime, dependency installation, and test configuration."""
 
     python_version: str
     docker_base_image: str
@@ -45,6 +54,8 @@ class EnvironmentSpec:
     test_runner: str
     test_paths: list[str] = field(default_factory=lambda: ["tests"])
     pythonpath_entries: list[str] = field(default_factory=list)
+    language: str = "python"
+    feature_test_ext: str = ".py"
 
 
 @dataclass(slots=True)
@@ -95,11 +106,11 @@ class RepoAnalysis:
         """Format a compact, information-dense repository overview for LLM planning."""
         lines = [
             f"Repository: {self.repo_slug} ({self.repo_url})",
-            f"Package: {self.package_name} v{self.package_version} (requires-python {self.requires_python})",
+            f"Package: {self.package_name} v{self.package_version} (language={self.environment.language})",
             f"Base commit: {self.base_commit}",
             f"License: {self.license_name}",
             f"Source root: {self.source_root}",
-            f"Python: {self.environment.python_version} | Install: {self.environment.install_command}",
+            f"Runtime/Docker: {self.environment.docker_base_image} | Install: {self.environment.install_command} | Test runner: {self.environment.test_runner}",
             f"Baseline collected regression tests: {len(self.collected_tests)} across {len(self.test_files)} files",
             "",
             "Source Modules:",
@@ -321,17 +332,70 @@ def _has_pytest_signals(repo_path: Path, pyproject: dict, setup_cfg: configparse
     return False
 
 
-def detect_environment(repo_path: Path) -> EnvironmentSpec:
-    """Detect Python version, install command, and pytest runner; fail early if unsupported."""
-    repo_path = repo_path.resolve()
-    py_files = [
-        p for p in repo_path.rglob("*.py")
-        if ".git" not in p.parts and ".venv" not in p.parts
+def _detect_polyglot_environment(repo_path: Path, language: str) -> EnvironmentSpec:
+    """Build EnvironmentSpec for non-Python repositories (Java, C, C++, JS/TS, Go, Rust, C#, Web, etc.)."""
+    profile = get_language_profile(language)
+    docker_image = profile.docker_base_image
+    install_cmd = profile.default_install_command
+    test_runner = profile.default_test_runner
+    test_paths = [tp for tp in ("tests", "test", "__tests__", "src/test") if (repo_path / tp).is_dir()] or [
+        profile.feature_test_dir
     ]
-    if not py_files:
+
+    if language in {"javascript", "typescript"}:
+        pkg_path = repo_path / "package.json"
+        if pkg_path.is_file():
+            try:
+                pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+                scripts = pkg.get("scripts") or {}
+                if isinstance(scripts, dict) and scripts.get("test") and "no test specified" not in str(scripts.get("test", "")).lower():
+                    test_runner = "npm test"
+            except json.JSONDecodeError:
+                pass
+    elif language == "java":
+        if (repo_path / "pom.xml").is_file():
+            docker_image = "maven:3.9-eclipse-temurin-21"
+            install_cmd = "mvn -B dependency:resolve"
+            test_runner = "mvn -B test"
+        elif (repo_path / "build.gradle").is_file() or (repo_path / "build.gradle.kts").is_file():
+            docker_image = "gradle:8-jdk21"
+            install_cmd = "./gradlew classes" if (repo_path / "gradlew").is_file() else "gradle classes"
+            test_runner = "./gradlew test" if (repo_path / "gradlew").is_file() else "gradle test"
+    elif language in {"c", "cpp"}:
+        if (repo_path / "CMakeLists.txt").is_file():
+            install_cmd = "apt-get update && apt-get install -y --no-install-recommends cmake && rm -rf /var/lib/apt/lists/*"
+            test_runner = "cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure"
+        elif (repo_path / "Makefile").is_file():
+            makefile_text = (repo_path / "Makefile").read_text(encoding="utf-8", errors="ignore")
+            install_cmd = "make"
+            test_runner = "make test" if re.search(r"^test\s*:", makefile_text, flags=re.MULTILINE) else profile.default_test_runner
+    elif language == "ruby" and (repo_path / "spec").is_dir():
+        test_runner = "bundle exec rspec"
+        test_paths = ["spec"]
+
+    return EnvironmentSpec(
+        python_version=DEFAULT_PYTHON_VERSION,
+        docker_base_image=docker_image,
+        install_command=install_cmd,
+        test_runner=test_runner,
+        test_paths=test_paths,
+        pythonpath_entries=[],
+        language=language,
+        feature_test_ext=profile.feature_test_ext,
+    )
+
+
+def detect_environment(repo_path: Path) -> EnvironmentSpec:
+    """Detect language runtime, build/install command, and test runner; fail early if no code is present."""
+    repo_path = repo_path.resolve()
+    language = detect_primary_language(repo_path)
+    if not language:
         raise UnsupportedRepositoryError(
-            f"Repository {repo_path.name} has no Python source files; only Python/pytest repos are supported."
+            f"Repository {repo_path.name} contains no recognized source files across supported languages."
         )
+
+    if language != "python":
+        return _detect_polyglot_environment(repo_path, language)
 
     pyproject_path = repo_path / "pyproject.toml"
     pyproject = (
@@ -342,8 +406,17 @@ def detect_environment(repo_path: Path) -> EnvironmentSpec:
     setup_cfg = _read_setup_cfg(repo_path)
 
     if not _has_pytest_signals(repo_path, pyproject, setup_cfg):
-        raise UnsupportedRepositoryError(
-            f"Repository {repo_path.name} does not appear to use pytest (no pytest config or test_*.py suite found)."
+        # Allow standalone Python scripts/projects by installing pytest as runner
+        test_paths = [tp for tp in ("tests", "test") if (repo_path / tp).is_dir()] or ["."]
+        return EnvironmentSpec(
+            python_version=DEFAULT_PYTHON_VERSION,
+            docker_base_image=f"python:{DEFAULT_PYTHON_VERSION}-slim",
+            install_command="pip install --no-cache-dir pytest",
+            test_runner="pytest",
+            test_paths=test_paths,
+            pythonpath_entries=["src"] if (repo_path / "src").is_dir() else [],
+            language="python",
+            feature_test_ext=".py",
         )
 
     project_meta = pyproject.get("project", {})
@@ -389,15 +462,15 @@ def detect_environment(repo_path: Path) -> EnvironmentSpec:
     # Extract pytest testpaths / pythonpath if configured
     pytest_cfg = pyproject.get("tool", {}).get("pytest", {}).get("ini_options", {})
     raw_testpaths = pytest_cfg.get("testpaths")
-    test_paths: list[str]
+    test_paths_py: list[str]
     if isinstance(raw_testpaths, list) and raw_testpaths:
-        test_paths = [str(x) for x in raw_testpaths if (repo_path / str(x)).exists()] or ["tests"]
+        test_paths_py = [str(x) for x in raw_testpaths if (repo_path / str(x)).exists()] or ["tests"]
     elif (repo_path / "tests").is_dir():
-        test_paths = ["tests"]
+        test_paths_py = ["tests"]
     elif (repo_path / "test").is_dir():
-        test_paths = ["test"]
+        test_paths_py = ["test"]
     else:
-        test_paths = ["."]
+        test_paths_py = ["."]
 
     raw_pythonpath = pytest_cfg.get("pythonpath")
     pythonpath_entries: list[str] = []
@@ -411,8 +484,10 @@ def detect_environment(repo_path: Path) -> EnvironmentSpec:
         docker_base_image=f"python:{python_version}-slim",
         install_command=install_cmd,
         test_runner="pytest",
-        test_paths=test_paths,
+        test_paths=test_paths_py,
         pythonpath_entries=pythonpath_entries,
+        language="python",
+        feature_test_ext=".py",
     )
 
 
@@ -519,46 +594,82 @@ def analyze_repository(
     final_slug = repo_slug or inferred_slug
     final_url = repo_url if repo_url is not None else inferred_url
 
-    pyproject_path = repo_path / "pyproject.toml"
-    pyproject = (
-        tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-        if pyproject_path.is_file()
-        else {}
-    )
-    project_meta = pyproject.get("project", {})
-    package_name = str(project_meta.get("name", inferred_name))
-    package_version = str(project_meta.get("version", "0.0.0"))
-    requires_python = str(project_meta.get("requires-python", f">={env_spec.python_version}"))
-    license_field = project_meta.get("license", default_license)
-    license_name = (
-        license_field.get("text", default_license)
-        if isinstance(license_field, dict)
-        else str(license_field)
-    )
+    if env_spec.language == "python":
+        pyproject_path = repo_path / "pyproject.toml"
+        pyproject = (
+            tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+            if pyproject_path.is_file()
+            else {}
+        )
+        project_meta = pyproject.get("project", {})
+        package_name = str(project_meta.get("name", inferred_name))
+        package_version = str(project_meta.get("version", "0.0.0"))
+        requires_python = str(project_meta.get("requires-python", f">={env_spec.python_version}"))
+        license_field = project_meta.get("license", default_license)
+        license_name = (
+            license_field.get("text", default_license)
+            if isinstance(license_field, dict)
+            else str(license_field)
+        )
 
-    src_candidate = repo_path / "src"
-    source_root = "src" if src_candidate.is_dir() else "."
-    py_root = src_candidate if src_candidate.is_dir() else repo_path
+        src_candidate = repo_path / "src"
+        source_root = "src" if src_candidate.is_dir() else "."
+        py_root = src_candidate if src_candidate.is_dir() else repo_path
 
-    ignored_parts = {"tests", "test", ".git", ".venv", "venv", "build", "dist", "__pycache__"}
-    modules = [
-        _summarize_python_file(py_file, repo_path)
-        for py_file in sorted(py_root.rglob("*.py"))
-        if not (ignored_parts & set(py_file.relative_to(repo_path).parts))
-    ]
+        ignored_parts = IGNORED_REPO_DIRS | {"tests", "test"}
+        modules = [
+            _summarize_python_file(py_file, repo_path)
+            for py_file in sorted(py_root.rglob("*.py"))
+            if not (ignored_parts & set(py_file.relative_to(repo_path).parts))
+        ]
 
-    test_files: list[str] = []
-    for tp in env_spec.test_paths:
-        tdir = repo_path / tp
-        if tdir.is_dir():
-            test_files.extend(
-                p.relative_to(repo_path).as_posix()
-                for p in sorted(tdir.rglob("test_*.py"))
-            )
-    test_files = sorted(set(test_files))
+        test_files: list[str] = []
+        for tp in env_spec.test_paths:
+            tdir = repo_path / tp
+            if tdir.is_dir():
+                test_files.extend(
+                    p.relative_to(repo_path).as_posix()
+                    for p in sorted(tdir.rglob("test_*.py"))
+                )
+        test_files = sorted(set(test_files))
 
-    py_bin = python_exe or Path(sys.executable)
-    collected_tests = _collect_pytest_nodeids(repo_path, py_bin, env_spec)
+        py_bin = python_exe or Path(sys.executable)
+        collected_tests = _collect_pytest_nodeids(repo_path, py_bin, env_spec) if test_files else []
+    else:
+        package_name = inferred_name
+        package_version = "0.0.0"
+        requires_python = env_spec.language
+        license_name = default_license
+        pkg_json = repo_path / "package.json"
+        if pkg_json.is_file():
+            try:
+                pj = json.loads(pkg_json.read_text(encoding="utf-8"))
+                package_name = str(pj.get("name", package_name))
+                package_version = str(pj.get("version", package_version))
+                if pj.get("license"):
+                    license_name = str(pj["license"])
+            except json.JSONDecodeError:
+                pass
+        source_root = "src" if (repo_path / "src").is_dir() else "."
+        test_files = find_existing_test_files(repo_path, env_spec.language, env_spec.test_paths)
+        test_set = set(test_files)
+        ignored_non_test = IGNORED_REPO_DIRS | {"tests", "test", "__tests__"}
+        profile = get_language_profile(env_spec.language)
+        allowed_exts = set(profile.source_extensions) | ALL_CODE_EXTENSIONS
+        modules = []
+        for fpath in sorted(repo_path.rglob("*")):
+            if not fpath.is_file() or fpath.suffix.lower() not in allowed_exts:
+                continue
+            rel_parts = set(fpath.relative_to(repo_path).parts)
+            if rel_parts & ignored_non_test:
+                continue
+            rel_posix = fpath.relative_to(repo_path).as_posix()
+            if rel_posix in test_set:
+                continue
+            modules.append(summarize_source_file(fpath, repo_path, env_spec.language))
+            if len(modules) >= 120:
+                break
+        collected_tests = list(test_files)
 
     return RepoAnalysis(
         repo_path=repo_path,

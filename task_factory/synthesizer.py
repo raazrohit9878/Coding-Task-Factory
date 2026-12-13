@@ -1,13 +1,18 @@
-"""Synthesize instruction.md, reference patch edits, and pytest feature tests."""
+"""Synthesize instruction.md, reference patch edits, and language-appropriate feature tests."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from task_factory.languages import feature_test_relpath, get_language_profile
 from task_factory.llm import GeminiClient
 from task_factory.planner import PlannedTask
+
+if TYPE_CHECKING:
+    from task_factory.repo_analyzer import EnvironmentSpec
 
 
 class FileEdit(BaseModel):
@@ -37,26 +42,26 @@ class SynthesizedTask(BaseModel):
     )
     test_code: str = Field(
         ...,
-        description="Complete standalone pytest file testing the new feature thoroughly (6-10 deterministic tests that ALL fail on the unmodified repo and ALL pass once the edits are applied).",
+        description="Complete standalone test file for the detected language testing the new feature thoroughly (all checks FAIL on unmodified repo and ALL PASS after edits).",
     )
 
 
-_SYNTH_SYSTEM_PROMPT = """You are an expert Python library engineer creating high-precision Harbor coding benchmark tasks.
+_SYNTH_SYSTEM_PROMPT = """You are an expert software engineer creating high-precision polyglot Harbor coding benchmark tasks.
 
 Strict constraints:
 1. instruction_md is the ONLY file the evaluated AI coding agent sees:
-   - Specify exact public function/class/parameter/attribute names, types, default values, return values, exceptions, and edge cases.
+   - Specify exact public function/class/parameter/method/CLI names, types, default values, return values, exceptions/errors, and edge cases.
    - Describe what to build clearly and professionally without leaking internal patch diffs or quoting test assertions verbatim.
    - Mention backward-compatibility expectations so existing tests remain unaffected.
 2. edits:
    - Every `search` string MUST appear verbatim (character-for-character, including indentation) in the provided file content and be unique enough to match once.
-   - Keep edits clean, minimal, well-typed (compatible with Python >=3.10 and `from __future__ import annotations`), and follow the repository's coding style.
+   - Keep edits clean, minimal, well-typed, and idiomatic in the repository's programming language and coding style.
    - Do NOT modify any existing test files in `edits`.
 3. test_code:
-   - Write a standalone pytest module importing from the repository's public API or modules.
-   - Include 6 to 10 focused test functions covering happy paths, edge cases, error/validation cases, and interaction with existing features.
-   - CRITICAL: EVERY test function in `test_code` MUST FAIL when run against the unmodified base commit, and MUST PASS when `edits` are applied. Do NOT include trivial tests that already pass before the feature is implemented.
-   - Do NOT use network calls, external binaries, or flaky timing assertions."""
+   - Follow the exact language test harness instructions provided in the user prompt.
+   - Include 4 to 8 focused test cases covering happy paths, edge cases, error/validation cases, and interaction with existing features.
+   - CRITICAL: EVERY test case in `test_code` MUST FAIL when run against the unmodified base commit, and MUST PASS when `edits` are applied. Do NOT include trivial tests that already pass before the feature is implemented.
+   - Do NOT use network calls, external credentials, or flaky timing assertions."""
 
 
 def _read_bounded(path: Path, max_chars: int) -> str:
@@ -108,15 +113,29 @@ def _build_source_context(repo_path: Path, task: PlannedTask) -> str:
     return "\n\n".join(sections)
 
 
+def _language_instructions(env_spec: EnvironmentSpec | None, task: PlannedTask) -> str:
+    lang = env_spec.language if env_spec else "python"
+    profile = get_language_profile(lang)
+    test_rel = feature_test_relpath(env_spec, task.task_slug)
+    return (
+        f"Language: {profile.display_name} ({lang})\n"
+        f"Feature Test File Path: {test_rel}\n"
+        f"Test Harness Convention: {profile.syntax_hint}\n"
+    )
+
+
 def synthesize_task(
     llm: GeminiClient,
     repo_path: Path,
     task: PlannedTask,
+    *,
+    env_spec: EnvironmentSpec | None = None,
 ) -> tuple[SynthesizedTask, str]:
-    """Synthesize specification, reference edits, and pytest suite for ``task``."""
+    """Synthesize specification, reference edits, and feature tests for ``task``."""
     source_context = _build_source_context(repo_path, task)
     rules_text = "\n".join(f"- {rule}" for rule in task.behavior_rules)
     user_prompt = (
+        f"{_language_instructions(env_spec, task)}"
         f"Task Slug: {task.task_slug}\n"
         f"Title: {task.title}\n"
         f"Subsystem: {task.subsystem}\n"
@@ -141,6 +160,7 @@ def repair_task(
     *,
     failure_stage: str,
     failure_output: str,
+    env_spec: EnvironmentSpec | None = None,
 ) -> tuple[SynthesizedTask, str]:
     """Repair a synthesized task using exact failure feedback from local verification."""
     source_context = _build_source_context(repo_path, task)
@@ -149,6 +169,7 @@ def repair_task(
         for e in previous.edits
     )
     user_prompt = (
+        f"{_language_instructions(env_spec, task)}"
         f"Task Slug: {task.task_slug} ({task.title})\n"
         f"Failure Stage: {failure_stage}\n"
         f"Failure Output:\n{failure_output[-6000:]}\n\n"

@@ -12,8 +12,8 @@ from task_factory.web_helpers import (
 )
 
 st.caption(
-    "Automated closed-loop pipeline converting any GitHub Python/pytest repository into "
-    "verified, non-circular Harbor v0.25.x Docker benchmarks."
+    "Automated closed-loop pipeline converting any GitHub repository (Python, Java, C, C++, "
+    "JavaScript/TypeScript, Go, Rust, C#, Web) into verified, non-circular Harbor v0.25.x benchmarks."
 )
 
 

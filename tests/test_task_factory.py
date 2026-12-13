@@ -202,12 +202,13 @@ def test_validate_github_https_url() -> None:
             validate_github_https_url(bad)
 
 
-def test_detect_environment_and_reject_non_python(tmp_path: Path) -> None:
-    js_repo = tmp_path / "js_app"
-    js_repo.mkdir()
-    (js_repo / "package.json").write_text('{"name": "demo"}', encoding="utf-8")
+def test_detect_environment_empty_and_python(tmp_path: Path) -> None:
+    empty_repo = tmp_path / "empty_docs"
+    empty_repo.mkdir()
+    (empty_repo / "README.md").write_text("# Docs only\n", encoding="utf-8")
+    (empty_repo / "package.json").write_text('{"name": "demo"}', encoding="utf-8")
     with pytest.raises(UnsupportedRepositoryError):
-        detect_environment(js_repo)
+        detect_environment(empty_repo)
 
     py_repo = tmp_path / "py_lib"
     (py_repo / "src" / "mylib").mkdir(parents=True)

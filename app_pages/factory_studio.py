@@ -116,7 +116,8 @@ if analysis is not None:
         with st.container(horizontal=True):
             st.badge(f"Repo: {analysis.repo_slug}", color="blue")
             st.badge(f"SHA: {analysis.base_commit[:12]}", color="green")
-            st.badge(f"Python {analysis.environment.python_version}", color="blue")
+            st.badge(f"Lang: {analysis.environment.language}", color="blue")
+            st.badge(f"Runner: {analysis.environment.test_runner}", color="blue")
             st.badge(f"Modules: {len(analysis.modules)}", color="blue")
             st.badge(f"Baseline tests: {base_sum.passed}/{base_sum.total}", color="green")
 
@@ -373,5 +374,5 @@ else:
     if sample.get("tasks"):
         st.caption(
             f"Bundled sample ready (`{sample.get('repo', 'pallets/click')}` · {len(sample['tasks'])} tasks) — "
-            "explore it on the other tabs without an API key, or run Step 1 above on any GitHub Python/pytest repo."
+            "explore it on the other tabs without an API key, or run Step 1 above on any GitHub repository."
         )

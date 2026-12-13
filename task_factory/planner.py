@@ -60,13 +60,13 @@ class TaskPlanBatch(BaseModel):
     tasks: list[PlannedTask]
 
 
-_PLANNER_SYSTEM_PROMPT = """You are a senior software benchmark architect designing realistic, self-contained feature-development tasks for evaluating AI coding agents.
+_PLANNER_SYSTEM_PROMPT = """You are a senior software benchmark architect designing realistic, self-contained feature-development tasks across any programming language for evaluating AI coding agents.
 
 Rules:
 1. Every task MUST introduce a genuinely NEW feature or explicit behavioral extension that does NOT already exist in the repository at base_commit.
 2. Bug-fix tasks are strictly FORBIDDEN. Do not propose fixing broken existing behavior.
 3. Each task in the batch MUST target a DIFFERENT subsystem and mechanism (no rewording, renaming, or minor parameter tweaks of another task in the batch).
-4. Keep each feature scoped cleanly to 1-3 source files so it is solvable, unambiguous, testable with pytest, and preserves 100% of existing regression tests.
+4. Keep each feature scoped cleanly to 1-3 source files so it is solvable, unambiguous, testable with the repository's native test runner, and preserves 100% of existing regression tests.
 5. Do NOT require external network access, real credentials, OS-specific GUI windows, or extra third-party runtime dependencies.
 6. Use only real file paths present in the repository summary."""
 
@@ -151,15 +151,14 @@ def plan_feature_tasks(
             f"Do NOT reuse these already-covered subsystems: {sorted(exclude_subsystems or set())}\n"
         )
     base_prompt = (
-        f"Analyze the repository below and design exactly {num_tasks} distinct, "
+        f"Analyze the {analysis.environment.language} repository below and design exactly {num_tasks} distinct, "
         f"realistic feature-development tasks across {num_tasks} different subsystems.\n\n"
         f"{analysis.to_prompt_context()}\n\n"
         "Requirements:\n"
-        "- Target clearly different areas of the library (for example: formatting/output, "
-        "types/validation, configuration/parsing, core dispatch/callbacks, and testing/CLI or utilities).\n"
+        "- Target clearly different areas of the codebase.\n"
         "- Prefer focused modules or targeted methods so edits are clean and deterministic.\n"
         "- Make each feature concrete and deterministic so an engineer can write "
-        "an exact specification and comprehensive pytest tests.\n"
+        f"an exact specification and comprehensive automated tests ({analysis.environment.test_runner}).\n"
         "- Ensure existing tests continue passing unchanged.\n"
         f"{excluded_note}"
     )

@@ -55,6 +55,7 @@ class FactoryConfig:
     allow_fallback: bool = True
     run_full_regression_during_verify: bool = True
     python_executable: Path | None = None
+    language: str = "python"
     python_version: str = DEFAULT_PYTHON_VERSION
     docker_base_image: str = f"python:{DEFAULT_PYTHON_VERSION}-slim"
     install_command: str = "pip install --no-cache-dir -e ."

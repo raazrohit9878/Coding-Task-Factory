@@ -1,6 +1,6 @@
 # Coding Task Factory
 
-Turn any public Python + pytest GitHub repository into verified, self-contained **Harbor v0.25.x** benchmark tasks using Gemini and multi-stage non-circular verification.  
+Turn any public GitHub repository (**Python, Java, C, C++, JavaScript/TypeScript, Go, Rust, C#, Ruby, PHP, or Web**) into verified, self-contained **Harbor v0.25.x** benchmark tasks using Gemini and multi-stage non-circular verification.  
 Each task isolates exact commit dependencies in Docker, blocks path escapes, audits spec coverage with a separate judge model, and calibrates difficulty via a blind solver gate.
 
 > ![Coding Task Factory Streamlit UI](docs/walkthrough_demo.mp4)
@@ -38,7 +38,7 @@ docker compose up --build
 
 ## CLI Usage
 
-### Generate tasks for any Python + pytest GitHub repository
+### Generate tasks for any GitHub repository (Python, Java, C, C++, JS/TS, Go, Rust, Web)
 
 ```bash
 python -m task_factory generate \
@@ -66,7 +66,7 @@ Key CLI options:
 
 ## Architecture
 
-1. **`repo_analyzer.py`** — Validates GitHub HTTPS URLs, clones into `workdir/<owner>__<name>`, pins exact 40-char commit SHA via `git rev-parse`, detects Python version (`requires-python`), install command, and pytest runner (rejecting non-Python/pytest repositories early), enforces repo size & baseline runtime limits, and checks baseline health in an isolated checkout.
+1. **`repo_analyzer.py` & `languages.py`** — Validates GitHub HTTPS URLs, clones into `workdir/<owner>__<name>`, pins exact 40-char commit SHA via `git rev-parse`, detects primary language (`python`, `java`, `c`, `cpp`, `javascript`, `typescript`, `go`, `rust`, `csharp`, `ruby`, `php`, `web`), base Docker image, build/install command, and test runner, enforces repo size & suite runtime limits, and runs the baseline gate in an isolated checkout (falling back to Docker containers when a host compiler/runtime isn't installed locally).
 2. **`planner.py` & `synthesizer.py`** — Plans distinct feature additions from AST summaries and synthesizes `instruction.md`, verbatim `FileEdit` hunks, and feature tests. Path traversal (`..`, absolute paths, symlink/root escapes) is rejected in both edits and unified diffs.
 3. **`verifier.py` & `gates.py`** — Runs isolated worktree verification across 6 quality gates:
    - `nop` (`reward == 0.0` unpatched baseline check)

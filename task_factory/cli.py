@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -29,18 +30,23 @@ from task_factory.planner import PlannedTask, plan_feature_tasks
 from task_factory.repo_analyzer import (
     PreparedRepo,
     RepoAnalysis,
+    UnsupportedRepositoryError,
     analyze_repository,
+    detect_environment,
     prepare_repo,
 )
 from task_factory.reporter import write_run_manifest, write_validation_reports
 from task_factory.verifier import (
+    BaselineGateError,
+    PathEscapeError,
     VerifiedTask,
     _collect_nodeids,
     _create_isolated_checkout,
     _run_cmd,
-    _run_pytest_with_junit,
     compute_reward,
     run_baseline_gate,
+    run_feature_tests,
+    run_regression_tests,
     synthesize_and_verify_task,
 )
 
@@ -175,6 +181,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         allow_fallback=not args.no_fallback,
         run_full_regression_during_verify=not args.fast_regression,
         python_executable=py_exe,
+        language=analysis.environment.language,
         python_version=analysis.environment.python_version,
         docker_base_image=analysis.environment.docker_base_image,
         install_command=analysis.environment.install_command,
@@ -186,7 +193,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     )
     console.print(
         f"Analyzed [bold]{analysis.repo_slug}[/bold] @ [cyan]{analysis.base_commit}[/cyan] "
-        f"(Python {cfg.python_version}, {len(analysis.modules)} modules, {len(analysis.collected_tests)} tests)"
+        f"({cfg.language}, Docker={cfg.docker_base_image}, {len(analysis.modules)} modules, {len(analysis.collected_tests)} tests)"
     )
 
     console.rule("[bold blue]Step 1b: Baseline Suite Gate (Isolated Checkout)")
@@ -243,7 +250,15 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 continue
             slug = existing_dir.name.removeprefix(prefix)
             subsystem = str(meta.get("subsystem", slug))
-            feature_tests = sorted((existing_dir / "tests").glob("test_feature_*.py"))
+            cfg_resume = existing_dir / "tests" / "test_config.json"
+            rcfg = json.loads(cfg_resume.read_text(encoding="utf-8")) if cfg_resume.is_file() else {}
+            r_feat_name = str(rcfg.get("feature_test_file") or "")
+            if r_feat_name and (existing_dir / "tests" / r_feat_name).is_file():
+                feature_tests = [existing_dir / "tests" / r_feat_name]
+            else:
+                feature_tests = sorted((existing_dir / "tests").glob("test_feature_*")) or sorted(
+                    (existing_dir / "tests").glob("TestFeature*")
+                )
             if not feature_tests:
                 continue
             feature_file = feature_tests[0]
@@ -259,19 +274,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 dest = worktree / rel_test
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(feature_file, dest)
-                nop_feat = _run_pytest_with_junit(
-                    worktree, py_exe, [rel_test], tmp_path / "nop.xml",
+                nop_feat = run_feature_tests(
+                    worktree, py_exe, rel_test, tmp_path / "nop.xml",
                     env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
                 )
                 _run_cmd(["git", "-C", str(worktree), "apply", str(patch_file)], cwd=worktree, check=True)
-                ora_feat = _run_pytest_with_junit(
-                    worktree, py_exe, [rel_test], tmp_path / "ora.xml",
+                ora_feat = run_feature_tests(
+                    worktree, py_exe, rel_test, tmp_path / "ora.xml",
                     env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
                 )
-                extra = [f"--ignore={rel_test}"] + [f"--deselect={nid}" for nid in allowed_failures]
-                ora_reg = _run_pytest_with_junit(
+                ora_reg = run_regression_tests(
                     worktree, py_exe, analysis.environment.test_paths, tmp_path / "reg.xml",
-                    extra_args=extra, env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
+                    feature_test_rel=rel_test, excluded_set=set(allowed_failures),
+                    env_spec=analysis.environment, timeout_sec=cfg.max_baseline_runtime_sec,
                 )
                 patch_text = patch_file.read_text(encoding="utf-8")
                 mut = run_mutation_testing(
@@ -519,28 +534,43 @@ def cmd_validate(args: argparse.Namespace) -> int:
             all_ok = False
             continue
 
-        feature_tests = sorted((task_dir / "tests").glob("test_feature_*.py"))
-        feature_file = feature_tests[0]
+        cfg_file = task_dir / "tests" / "test_config.json"
+        task_cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.is_file() else {}
+        if task_cfg.get("feature_test_file") and (task_dir / "tests" / str(task_cfg["feature_test_file"])).is_file():
+            feature_file = task_dir / "tests" / str(task_cfg["feature_test_file"])
+        else:
+            feature_tests = sorted((task_dir / "tests").glob("test_feature_*"))
+            feature_file = feature_tests[0]
         patch_file = task_dir / "solution" / "solution.patch"
         fail_to_pass = json.loads((task_dir / "tests" / "fail_to_pass.json").read_text(encoding="utf-8"))
         allowed_path = task_dir / "tests" / "allowed_failures.json"
         allowed_failures = json.loads(allowed_path.read_text(encoding="utf-8")) if allowed_path.is_file() else []
+        env_spec = detect_environment(repo_path)
 
         with tempfile.TemporaryDirectory() as tmp_root:
             tmp_path = Path(tmp_root)
             worktree = tmp_path / "repo"
             _create_isolated_checkout(repo_path, base_commit, worktree)
-            test_root = "tests" if (worktree / "tests").is_dir() else ("test" if (worktree / "test").is_dir() else ".")
-            rel_test = feature_file.name if test_root == "." else f"{test_root}/{feature_file.name}"
+            test_root = env_spec.test_paths[0] if env_spec.test_paths else "tests"
+            rel_test = feature_file.name if test_root == "." else f"{test_root.rstrip('/')}/{feature_file.name}"
             dest_test = worktree / rel_test
             dest_test.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(feature_file, dest_test)
 
-            collected, _ = _collect_nodeids(worktree, py_exe, rel_test)
-            nop_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "nop_feat.xml")
-            deselect_args = [f"--ignore={rel_test}"] + [f"--deselect={n}" for n in allowed_failures]
-            nop_reg = _run_pytest_with_junit(
-                worktree, py_exe, [test_root], tmp_path / "nop_reg.xml", extra_args=deselect_args
+            collected = (
+                _collect_nodeids(worktree, py_exe, rel_test, env_spec=env_spec)[0]
+                if env_spec.language == "python"
+                else fail_to_pass
+            )
+            nop_feat = run_feature_tests(worktree, py_exe, rel_test, tmp_path / "nop_feat.xml", env_spec=env_spec)
+            nop_reg = run_regression_tests(
+                worktree,
+                py_exe,
+                env_spec.test_paths or [test_root],
+                tmp_path / "nop_reg.xml",
+                feature_test_rel=rel_test,
+                excluded_set=set(allowed_failures),
+                env_spec=env_spec,
             )
             nop_reward = compute_reward(nop_feat, nop_reg)
 
@@ -550,16 +580,22 @@ def cmd_validate(args: argparse.Namespace) -> int:
                 all_ok = False
                 continue
 
-            ora_feat = _run_pytest_with_junit(worktree, py_exe, [rel_test], tmp_path / "ora_feat.xml")
-            ora_reg = _run_pytest_with_junit(
-                worktree, py_exe, [test_root], tmp_path / "ora_reg.xml", extra_args=deselect_args
+            ora_feat = run_feature_tests(worktree, py_exe, rel_test, tmp_path / "ora_feat.xml", env_spec=env_spec)
+            ora_reg = run_regression_tests(
+                worktree,
+                py_exe,
+                env_spec.test_paths or [test_root],
+                tmp_path / "ora_reg.xml",
+                feature_test_rel=rel_test,
+                excluded_set=set(allowed_failures),
+                env_spec=env_spec,
             )
             ora_reward = compute_reward(ora_feat, ora_reg)
 
             passed = (
                 nop_reward == 0.0
                 and ora_reward == 1.0
-                and set(collected) == set(fail_to_pass)
+                and (env_spec.language != "python" or set(collected) == set(fail_to_pass))
             )
             if not passed:
                 all_ok = False
@@ -644,7 +680,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (
+        UnsupportedRepositoryError,
+        BaselineGateError,
+        PathEscapeError,
+        FileNotFoundError,
+        ValueError,
+    ) as exc:
+        if os.getenv("TASK_FACTORY_DEBUG", "").strip() == "1":
+            raise
+        console.print(f"[bold red][ERROR][/bold red] {exc}")
+        return 1
 
 
 if __name__ == "__main__":
