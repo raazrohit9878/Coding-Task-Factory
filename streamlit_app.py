@@ -1,11 +1,11 @@
-"""Streamlit entry point for Track 1: Coding Task Factory."""
+"""Streamlit entry point for Coding Task Factory."""
 
 from __future__ import annotations
 
 import streamlit as st
 
 st.set_page_config(
-    page_title="Coding task factory · Track 1",
+    page_title="Coding task factory · Harbor v0.25.x",
     page_icon=":material/build:",
     layout="wide",
 )
@@ -17,8 +17,17 @@ page = st.navigation(
             title="Pipeline overview",
             icon=":material/analytics:",
             help=(
-                "Validation summary metrics, 5-task Harbor matrix, architecture flow, "
-                "and end-to-end walkthrough demo video."
+                "Validation summary metrics, Harbor task matrix, architecture overview, "
+                "and walkthrough demo."
+            ),
+        ),
+        st.Page(
+            "app_pages/factory_studio.py",
+            title="Task factory wizard",
+            icon=":material/build:",
+            help=(
+                "Guided 6-step pipeline wizard: repo URL, baseline gate, AST analysis, "
+                "plan review/editing, gated generation, and results inspector."
             ),
         ),
         st.Page(
@@ -31,21 +40,21 @@ page = st.navigation(
             ),
         ),
         st.Page(
-            "app_pages/factory_studio.py",
-            title="Live factory studio",
-            icon=":material/build:",
+            "app_pages/submit_solution.py",
+            title="Submit your solution",
+            icon=":material/upload:",
             help=(
-                "Run live AST and pytest baseline analysis on pallets/click 8.5.1 "
-                "and synthesize new feature tasks with Google Gemini."
+                "View instruction.md only, download the Harbor task zip, upload a patch or "
+                "GitHub branch, and score fail_to_pass + pass_to_pass tests cleanly."
             ),
         ),
         st.Page(
             "app_pages/verification.py",
-            title="Docker & mutation proof",
+            title="Gates & mutation proof",
             icon=":material/check_circle:",
             help=(
-                "Review isolated nop/oracle Harbor container proofs, regression counts, "
-                "and single-operator AST mutant kill details."
+                "Review isolated nop/oracle Harbor trials, regression counts, AST mutants, "
+                "spec-coverage judge verdicts, and blind-solver pass rates."
             ),
         ),
     ],
@@ -53,10 +62,10 @@ page = st.navigation(
 )
 
 with st.sidebar:
-    st.markdown("**Innodata AI Hackathon · Track 1**")
-    st.caption("Automated Coding Task Factory by Rohit Raj")
+    st.markdown("**Coding Task Factory**")
+    st.caption("Repo-agnostic Harbor v0.25.x benchmark factory")
     st.badge("Harbor v0.25.0", icon=":material/check:", color="green")
-    st.caption("Target: pallets/click @ 8.5.1 (cf19179e)")
+    st.caption("Bundled sample works without an API key")
     st.link_button(
         "GitHub repository",
         "https://github.com/raazrohit9878/Coding-Task-Factory",

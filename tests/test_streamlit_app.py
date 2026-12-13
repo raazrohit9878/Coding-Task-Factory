@@ -39,3 +39,24 @@ def test_verification_page_renders_mutants_and_docker_table() -> None:
     at.switch_page("app_pages/verification.py").run()
     assert not at.exception
     assert len(at.dataframe) == 2
+
+
+def test_factory_studio_wizard_validates_url_early() -> None:
+    """Factory wizard renders without API key and rejects invalid repo URLs immediately."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15).run()
+    at.switch_page("app_pages/factory_studio.py").run()
+    assert not at.exception
+    assert any("Step 1 & 2" in s.value for s in at.subheader)
+
+    at.text_input(key="wiz_url_input").set_value("http://gitlab.com/not/github").run()
+    assert not at.exception
+    assert any("https://" in e.value.lower() or "github" in e.value.lower() for e in at.error)
+
+
+def test_submit_solution_page_shows_only_instruction_and_download() -> None:
+    """Submit page displays instruction.md + zip download, never leaking solution.patch."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15).run()
+    at.switch_page("app_pages/submit_solution.py").run()
+    assert not at.exception
+    assert any("instruction.md" in s.value for s in at.subheader)
+    assert len(at.code) == 0

@@ -8,8 +8,8 @@ import streamlit as st
 from task_factory.web_helpers import PROJECT_ROOT, load_validation_report
 
 st.caption(
-    "Automated closed-loop pipeline converting pallets/click @ 8.5.1 into "
-    "self-contained Harbor v0.25.x Docker benchmarks."
+    "Automated closed-loop pipeline converting any GitHub Python/pytest repository into "
+    "verified, non-circular Harbor v0.25.x Docker benchmarks."
 )
 
 
@@ -20,17 +20,19 @@ def _get_overview_data() -> dict:
 
 report = _get_overview_data()
 tasks = report.get("tasks", [])
+repo_label = report.get("repo", "pallets/click")
 
 total_mutants = sum(t.get("mutation_testing", {}).get("total_mutants", 0) for t in tasks)
 killed_mutants = sum(t.get("mutation_testing", {}).get("killed_mutants", 0) for t in tasks)
 total_feature = sum(t.get("oracle_feature", {}).get("passed", 0) for t in tasks)
 all_oracle_pass = sum(1 for t in tasks if t.get("oracle_reward") == 1.0 and t.get("nop_reward") == 0.0)
+reg_passed = max((t.get("oracle_regression", {}).get("passed", 0) for t in tasks), default=0)
 
 with st.grid(4, gap="medium"):
     st.metric(
         "Verified Harbor tasks",
         f"{all_oracle_pass} / {len(tasks)}",
-        "nop=0.0 · oracle=1.0",
+        f"{repo_label} · nop=0 / oracle=1",
         border=True,
         height="stretch",
     )
@@ -49,10 +51,10 @@ with st.grid(4, gap="medium"):
         height="stretch",
     )
     st.metric(
-        "Docker regression suite",
-        "2,434",
+        "Baseline regressions passed",
+        f"{reg_passed:,}",
         0,
-        delta_description="0 failures across 5 containers",
+        delta_description="0 failures across containers",
         border=True,
         height="stretch",
     )
@@ -62,6 +64,12 @@ for t in tasks:
     mut = t.get("mutation_testing", {})
     feat = t.get("oracle_feature", {})
     reg = t.get("oracle_regression", {})
+    vg = t.get("verification_gates") or {}
+    bs_str = (
+        f"{vg['blind_solver_passes']}/{vg['blind_solver_attempts']}"
+        if vg.get("blind_solver_attempts", 0) > 0
+        else "pre-gate sample"
+    )
     rows.append(
         {
             "Task ID": t["task_id"],
@@ -72,6 +80,7 @@ for t in tasks:
             "Feature Tests": int(feat.get("passed", 0)),
             "Mutants Killed": int(mut.get("killed_mutants", 0)),
             "Mutant Kill %": float(mut.get("kill_rate", 0.0)) * 100.0,
+            "Blind Solver": bs_str,
             "Reg Passed": int(reg.get("passed", 0)),
         }
     )
@@ -94,10 +103,10 @@ with col_table:
                         "Mutant kill", min_value=0, max_value=100, format="%.0f%%"
                     ),
                 },
-                alt="Validation matrix for all five generated Harbor tasks showing nop 0.0, oracle 1.0, and 100 percent mutant kill rate",
+                alt="Validation matrix for generated Harbor tasks showing nop, oracle, mutant kill rate, and blind-solver pass rates",
             )
         else:
-            st.warning("No validation report found in generated_tasks/validation_report.json.")
+            st.warning("No validation report found under generated_tasks/.")
 
 with col_chart:
     with st.container(border=True, height="stretch"):
@@ -105,7 +114,7 @@ with col_chart:
         if not df.empty:
             chart_df = pd.DataFrame(
                 {
-                    "Task": [r["Task ID"].removeprefix("click__")[:18] for r in rows],
+                    "Task": [r["Task ID"].split("__", 1)[-1][:18] for r in rows],
                     "Feature tests": [r["Feature Tests"] for r in rows],
                     "AST mutants killed": [r["Mutants Killed"] for r in rows],
                 }
@@ -119,33 +128,34 @@ with col_chart:
                     "yAxis": {"type": "value", "minInterval": 1},
                     "series": [{"type": "bar"}, {"type": "bar"}],
                 },
-                alt="Bar chart comparing feature test counts and AST mutants killed across the five generated tasks",
+                alt="Bar chart comparing feature test counts and AST mutants killed across generated tasks",
             )
 
 left_col, right_col = st.columns([1.1, 1.0], gap="medium")
 
 with left_col:
     with st.container(border=True, height="stretch"):
-        st.subheader("Closed-loop factory architecture")
+        st.subheader("Non-circular closed-loop architecture")
         st.markdown(
             """
-            1. **Analyze (`repo_analyzer.py`)**: Scans 17 Python AST modules, `__init__.py` exports, pinned commit `cf19179e`, and `2,459` baseline pytest nodeids.
-            2. **Plan (`planner.py`)**: Proposes 5 distinct cross-subsystem feature tasks while filtering out bug-fix framing.
-            3. **Synthesize (`synthesizer.py`)**: Generates `instruction.md`, verbatim `FileEdit` search/replace hunks, and pytest suites via Gemini.
-            4. **Verify & Mutate (`verifier.py`)**: Runs `nop=0.0`, canonical `git diff`, `oracle=1.0` + full regression, auto-repair, and AST mutation gates.
-            5. **Package & Docker (`packager.py`)**: Emits Harbor `1.4` directories and verifies `harbor lint` + `harbor run` in containers.
+            1. **Prepare & Detect (`prepare_repo` + `detect_environment`)**: Clones any GitHub HTTPS URL, resolves the full 40-char SHA, detects Python/install/pytest config, and enforces the baseline suite gate.
+            2. **Plan (`planner.py`)**: Proposes cross-subsystem feature tasks reviewed/edited in the Wizard before spending generation calls.
+            3. **Synthesize (`synthesizer.py`)**: Generates `instruction.md`, path-validated `FileEdit` changes, and pytest suites with model pinning.
+            4. **Verify & Break Circularity (`verifier.py` + `gates.py`)**: Enforces `nop=0.0`, `oracle=1.0`, AST mutation testing, distinct-model spec-coverage/overfit judge, and an `N`-try blind solver measuring difficulty.
+            5. **Package & Containerize (`packager.py`)**: Emits Harbor `1.4` bundles with repo-detected Dockerfiles and `network_mode = "no-network"`.
             """
         )
 
 with right_col:
     with st.container(border=True, height="stretch"):
         st.subheader("Walkthrough demo video")
-        demo_path = PROJECT_ROOT / "walkthrough_demo.mp4"
-        if demo_path.is_file():
+        demo_candidates = [PROJECT_ROOT / "docs" / "walkthrough_demo.mp4", PROJECT_ROOT / "walkthrough_demo.mp4"]
+        demo_path = next((p for p in demo_candidates if p.is_file()), None)
+        if demo_path is not None:
             st.video(
                 str(demo_path),
                 alt="32-second developer walkthrough showing VS Code and PowerShell pipeline execution, diff lint, and Harbor Docker verification",
             )
-            st.caption("32s VS Code + PowerShell walkthrough (`walkthrough_demo.mp4`)")
+            st.caption(f"32s CLI + IDE walkthrough (`{demo_path.relative_to(PROJECT_ROOT).as_posix()}`)")
         else:
-            st.info("walkthrough_demo.mp4 not found in repository root.")
+            st.info("Walkthrough demo video not present.")

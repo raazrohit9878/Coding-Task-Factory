@@ -22,6 +22,7 @@ from task_factory.config import (
     DEFAULT_SOLVER_MODEL_CHAIN,
     FactoryConfig,
 )
+from task_factory.doctor import print_doctor_report, run_doctor_checks
 from task_factory.llm import GeminiClient
 from task_factory.packager import package_harbor_task
 from task_factory.planner import plan_feature_tasks
@@ -104,6 +105,14 @@ def _resolve_repo_target(args: argparse.Namespace) -> tuple[Path, str | None, st
         )
 
     raise ValueError("Provide --repo-url <https://github.com/owner/name> (or deprecated --repo <path>).")
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    checks = run_doctor_checks()
+    rc = print_doctor_report(checks, console)
+    if args.strict and any(c.status != "PASS" for c in checks):
+        return 1
+    return rc
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
@@ -588,6 +597,10 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--workdir", default="workdir", help="Directory where GitHub clones are stored.")
     common.add_argument("--max-repo-mb", type=int, default=DEFAULT_MAX_REPO_MB, help="Maximum allowed repo size in MB.")
     common.add_argument("--python", default=None, help="Python executable for running pytest.")
+
+    p_doc = sub.add_parser("doctor", help="Check Python, API key, git, Docker, network, and disk prerequisites.")
+    p_doc.add_argument("--strict", action="store_true", help="Exit non-zero on WARN as well as FAIL.")
+    p_doc.set_defaults(func=cmd_doctor)
 
     p_analyze = sub.add_parser("analyze", parents=[common], help="Inspect repository environment, AST, and test suite.")
     p_analyze.set_defaults(func=cmd_analyze)
