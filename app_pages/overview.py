@@ -5,7 +5,11 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from task_factory.web_helpers import PROJECT_ROOT, load_validation_report
+from task_factory.web_helpers import (
+    PROJECT_ROOT,
+    list_generated_repo_folders,
+    load_validation_report,
+)
 
 st.caption(
     "Automated closed-loop pipeline converting any GitHub Python/pytest repository into "
@@ -13,12 +17,19 @@ st.caption(
 )
 
 
-@st.cache_data(ttl="5m", max_entries=4)
-def _get_overview_data() -> dict:
-    return load_validation_report()
+@st.cache_data(ttl="5m", max_entries=8)
+def _get_overview_data(repo_folder: str | None = None) -> dict:
+    return load_validation_report(repo_folder)
 
 
-report = _get_overview_data()
+repo_folders = list_generated_repo_folders()
+selected_repo: str | None = None
+if len(repo_folders) > 1:
+    selected_repo = st.selectbox("Repository bundle", options=repo_folders, key="overview_repo_folder")
+elif repo_folders:
+    selected_repo = repo_folders[0]
+
+report = _get_overview_data(selected_repo)
 tasks = report.get("tasks", [])
 repo_label = report.get("repo", "pallets/click")
 

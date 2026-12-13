@@ -1,4 +1,4 @@
-"""Task package explorer page: inspect generated_tasks/click__* artifacts."""
+"""Task package explorer page: inspect generated Harbor v0.25.x task bundles."""
 
 from __future__ import annotations
 
@@ -8,11 +8,9 @@ import streamlit as st
 
 from task_factory.web_helpers import (
     list_generated_task_ids,
+    load_all_task_metrics,
     load_task_package,
-    load_validation_report,
 )
-
-st.caption("Browse the five self-contained Harbor v0.25.x packages generated from pallets/click @ 8.5.1.")
 
 
 @st.cache_data(ttl="5m", max_entries=10)
@@ -25,13 +23,15 @@ def _cached_task_package(task_id: str) -> dict:
     return load_task_package(task_id)
 
 
-@st.cache_data(ttl="5m", max_entries=4)
+@st.cache_data(ttl="5m", max_entries=8)
 def _cached_metrics_by_id() -> dict[str, dict]:
-    report = load_validation_report()
-    return {t["task_id"]: t for t in report.get("tasks", [])}
+    return load_all_task_metrics()
 
 
 task_ids = _cached_task_ids()
+st.caption(
+    f"Browse {len(task_ids)} self-contained Harbor v0.25.x benchmark package(s) under `generated_tasks/`."
+)
 if not task_ids:
     st.error("No generated task directories found under generated_tasks/.")
     st.stop()

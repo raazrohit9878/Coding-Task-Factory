@@ -103,10 +103,15 @@ with st.container(border=True):
                     branch_ref=branch_ref,
                 )
                 st.session_state["submit_result"] = result
+                st.session_state["submit_result_task_id"] = selected_id
             except Exception as exc:
                 st.error(f"Evaluation error: {exc}", title="Submission rejected")
 
-    res = st.session_state.get("submit_result")
+    res = (
+        st.session_state.get("submit_result")
+        if st.session_state.get("submit_result_task_id") == selected_id
+        else None
+    )
     if res is not None:
         feat = res["feature_summary"]
         reg = res["regression_summary"]

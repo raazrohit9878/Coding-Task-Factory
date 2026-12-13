@@ -26,7 +26,7 @@ lint:
 	$(PYTHON) -m ruff check .
 
 typecheck:
-	$(PYTHON) -m mypy task_factory tests
+	$(PYTHON) -m mypy task_factory tests app_pages streamlit_app.py run.py
 
 ui:
 	$(PYTHON) -m streamlit run streamlit_app.py

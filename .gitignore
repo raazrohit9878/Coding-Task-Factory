@@ -6,7 +6,11 @@ workdir/
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 _harbor_runs/
+generated_tasks/_harbor_runs/
+jobs/
 runs/
 ~$*
 Screenshot*.png

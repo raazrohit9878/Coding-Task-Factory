@@ -294,6 +294,7 @@ if analysis is not None and planned_items:
                                 }
                             )
                     gen_status.update(label="Generation batch completed.", state="complete")
+                st.cache_data.clear()
                 st.session_state.wizard_results = results
 
 # --- STEP 6: Results Table + Failure Explanations + Logs + Regenerate Button ---
@@ -362,6 +363,7 @@ if wiz_results:
                                     "failure_reason": "",
                                     "raw_log": vt.oracle_feature.output,
                                 }
+                                st.cache_data.clear()
                                 st.rerun()
                             except Exception as exc:
                                 st.error(f"Regeneration failed: {exc}")

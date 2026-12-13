@@ -5,7 +5,11 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from task_factory.web_helpers import load_validation_markdown, load_validation_report
+from task_factory.web_helpers import (
+    list_generated_repo_folders,
+    load_validation_markdown,
+    load_validation_report,
+)
 
 st.caption(
     "Verification matrix combining isolated Harbor v0.25.0 container checks, "
@@ -13,12 +17,19 @@ st.caption(
 )
 
 
-@st.cache_data(ttl="5m", max_entries=4)
-def _cached_validation() -> tuple[dict, str]:
-    return load_validation_report(), load_validation_markdown()
+@st.cache_data(ttl="5m", max_entries=8)
+def _cached_validation(repo_folder: str | None = None) -> tuple[dict, str]:
+    return load_validation_report(repo_folder), load_validation_markdown(repo_folder)
 
 
-report, report_md = _cached_validation()
+repo_folders = list_generated_repo_folders()
+selected_repo: str | None = None
+if len(repo_folders) > 1:
+    selected_repo = st.selectbox("Repository bundle", options=repo_folders, key="verify_repo_folder")
+elif repo_folders:
+    selected_repo = repo_folders[0]
+
+report, report_md = _cached_validation(selected_repo)
 tasks = report.get("tasks", [])
 
 if not tasks:

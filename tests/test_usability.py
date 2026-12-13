@@ -172,3 +172,21 @@ def test_evaluate_user_submission_isolated_pass_fail_and_escape(
     )
     with pytest.raises(ValueError, match="outside|traversal"):
         web_helpers.evaluate_user_submission("mini__shout", patch_text=escape_patch)
+
+
+def test_multi_repo_web_helpers_aggregation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Multiple repo folders under generated_tasks/ are discovered and aggregated without click assumptions."""
+    tasks_root = tmp_path / "generated_tasks"
+    for owner_repo, tid in (("acme__alpha", "alpha__feat"), ("beta__gamma", "gamma__feat")):
+        tdir = tasks_root / owner_repo / tid
+        tdir.mkdir(parents=True)
+        (tdir / "task.toml").write_text('version = "1.0"\n', encoding="utf-8")
+        (tasks_root / owner_repo / "validation_report.json").write_text(
+            json.dumps({"repo": owner_repo.replace("__", "/"), "tasks": [{"task_id": tid, "oracle_reward": 1.0}]}),
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(web_helpers, "GENERATED_TASKS_DIR", tasks_root)
+    assert web_helpers.list_generated_repo_folders() == ["acme__alpha", "beta__gamma"]
+    metrics = web_helpers.load_all_task_metrics()
+    assert set(metrics.keys()) == {"alpha__feat", "gamma__feat"}
+    assert web_helpers.load_validation_report("beta__gamma")["repo"] == "beta/gamma"

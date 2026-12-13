@@ -66,6 +66,35 @@ def _find_task_dir(task_id: str) -> Path | None:
     return None
 
 
+def list_generated_repo_folders() -> list[str]:
+    """Return sorted <owner>__<repo> bundle folder names containing validation reports or tasks."""
+    if not GENERATED_TASKS_DIR.is_dir():
+        return []
+    folders: list[str] = []
+    for p in sorted(GENERATED_TASKS_DIR.iterdir()):
+        if not p.is_dir() or p.name.startswith("_"):
+            continue
+        if (p / "validation_report.json").is_file() or any((c / "task.toml").is_file() for c in p.iterdir() if c.is_dir()):
+            folders.append(p.name)
+    return folders
+
+
+def load_all_task_metrics() -> dict[str, dict[str, Any]]:
+    """Aggregate per-task validation metrics across all generated repository folders."""
+    by_id: dict[str, dict[str, Any]] = {}
+    if not GENERATED_TASKS_DIR.is_dir():
+        return by_id
+    report_files = [GENERATED_TASKS_DIR / "validation_report.json", *sorted(GENERATED_TASKS_DIR.glob("*/validation_report.json"))]
+    for path in report_files:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for row in data.get("tasks", []):
+                tid = row.get("task_id")
+                if tid:
+                    by_id[str(tid)] = row
+    return by_id
+
+
 def load_validation_report(repo_folder: str | None = None) -> dict[str, Any]:
     """Load validation_report.json from a specific repo folder or first available bundle."""
     candidates: list[Path] = []

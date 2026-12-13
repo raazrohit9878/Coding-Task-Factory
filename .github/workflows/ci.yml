@@ -27,7 +27,7 @@ jobs:
         run: ruff check .
 
       - name: Type-check with mypy
-        run: mypy task_factory tests
+        run: mypy task_factory tests app_pages streamlit_app.py run.py
 
       - name: Run unit & UI test suite
         run: pytest tests/ -v
