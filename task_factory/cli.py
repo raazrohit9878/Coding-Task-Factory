@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rich.console import Console
@@ -25,7 +25,7 @@ from task_factory.config import (
 from task_factory.doctor import print_doctor_report, run_doctor_checks
 from task_factory.llm import GeminiClient
 from task_factory.packager import package_harbor_task
-from task_factory.planner import plan_feature_tasks
+from task_factory.planner import PlannedTask, plan_feature_tasks
 from task_factory.repo_analyzer import (
     PreparedRepo,
     RepoAnalysis,
@@ -131,7 +131,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
-    started_at = datetime.now(timezone.utc).isoformat()
+    started_at = datetime.now(UTC).isoformat()
     py_exe = _resolve_python(args.python)
     repo_path, resolved_commit, repo_slug, repo_url, repo_name, output_dir = _resolve_repo_target(args)
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else list(DEFAULT_MODEL_CHAIN)
@@ -227,7 +227,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     if resume_enabled and cfg.output_dir.exists():
         import tomllib
+
         from harbor.models.task.task import Task
+
         from task_factory.planner import PlannedTask
         from task_factory.synthesizer import SynthesizedTask
         from task_factory.verifier import PytestSummary, run_mutation_testing
@@ -313,7 +315,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 console.print(f"  [green]RESUMED[/green] {existing_dir.name} ({subsystem})")
 
     remaining = max(0, cfg.num_tasks - len(verified_tasks))
-    planned_tasks = []
+    planned_tasks: list[PlannedTask] = []
     if remaining > 0:
         planned_tasks, plan_model = plan_feature_tasks(
             llm,
@@ -417,7 +419,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         task_dirs=task_dirs,
         llm_history=llm.call_history + judge_llm.call_history + solver_llm.call_history,
     )
-    finished_at = datetime.now(timezone.utc).isoformat()
+    finished_at = datetime.now(UTC).isoformat()
     manifest_path = write_run_manifest(
         cfg.output_dir,
         repo_url=cfg.repo_url,
@@ -478,6 +480,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
     """Independently re-validate all generated Harbor task directories on disk."""
     import os
     import tomllib
+
     from harbor.lint.models import DEFAULT_RULES, LintRule
     from harbor.lint.task import lint_task
     from harbor.models.task.task import Task

@@ -6,8 +6,6 @@ import difflib
 import io
 import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -23,7 +21,6 @@ from task_factory.config import (
     DEFAULT_SOLVER_MODEL_CHAIN,
     FactoryConfig,
 )
-from task_factory.gates import GateEvaluation
 from task_factory.llm import GeminiClient
 from task_factory.packager import package_harbor_task
 from task_factory.planner import PlannedTask, plan_feature_tasks
@@ -36,7 +33,6 @@ from task_factory.repo_analyzer import (
 )
 from task_factory.synthesizer import SynthesizedTask, synthesize_task
 from task_factory.verifier import (
-    PathEscapeError,
     PytestSummary,
     VerifiedTask,
     _create_isolated_checkout,

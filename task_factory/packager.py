@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
-import subprocess
 from pathlib import Path
 
 from harbor.lint.models import DEFAULT_RULES, LintRule

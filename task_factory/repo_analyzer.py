@@ -364,7 +364,7 @@ def detect_environment(repo_path: Path) -> EnvironmentSpec:
     if has_package_build:
         test_extra = None
         for candidate in ("test", "tests", "testing", "dev"):
-            if candidate in opt_deps or f"options.extras_require" in cfg_extras:
+            if candidate in opt_deps or "options.extras_require" in cfg_extras:
                 if candidate in opt_deps:
                     test_extra = candidate
                     break

@@ -1,102 +1,104 @@
-# Track 1: Coding Task Factory (`pallets/click` + Harbor `v0.25.x`)
+# Coding Task Factory
 
-An automated, self-verifying **Coding Task Factory** pipeline built for **Track 1** of the Innodata AI Hackathon. Given a local Git repository at a verified baseline commit, it analyzes the AST and test suite, plans 5 substantively different feature-development tasks across distinct subsystems, synthesizes specifications + reference patches + pytest suites using the Google Gemini API, enforces `nop`/`oracle`/regression/AST-mutation gates in isolated checkouts, and packages Harbor `v0.25.x` task directories.
+Turn any public Python + pytest GitHub repository into verified, self-contained **Harbor v0.25.x** benchmark tasks using Gemini and multi-stage non-circular verification.  
+Each task isolates exact commit dependencies in Docker, blocks path escapes, audits spec coverage with a separate judge model, and calibrates difficulty via a blind solver gate.
+
+> ![Coding Task Factory Streamlit UI](docs/walkthrough_demo.mp4)
+> *Pre-generated Harbor benchmark tasks work immediately in the Streamlit UI without an API key (see `docs/walkthrough_demo.mp4`).*
 
 ---
 
-## Project Structure
+## 3-Step Quickstart
+
+```bash
+# 1. Create virtualenv and install dependencies (Linux / macOS / Windows)
+python run.py setup
+
+# 2. Verify Python, git, Docker, network, disk, and optional GEMINI_API_KEY
+python run.py doctor
+
+# 3. Launch the interactive Streamlit studio + solution runner (works offline with bundled sample)
+python run.py ui
+```
+
+Or using `make`:
+
+```bash
+make setup && make doctor && make test
+make ui
+```
+
+Or with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+---
+
+## CLI Usage
+
+### Generate tasks for any Python + pytest GitHub repository
+
+```bash
+python -m task_factory generate \
+  --repo-url https://github.com/<owner>/<repo> \
+  --ref <tag-or-sha> \
+  --num-tasks 5 \
+  --resume
+```
+
+Key CLI options:
+
+| Flag / Command | Purpose |
+| :--- | :--- |
+| `generate --repo-url URL [--ref REF]` | Clone HTTPS GitHub repo, resolve 40-char `base_commit` SHA, run baseline gate, generate & verify Harbor tasks into `generated_tasks/<owner>__<name>/`. |
+| `--resume` / `--clean` | Skip existing tasks when resuming (default) or clean output before generating. |
+| `--allow-baseline-failures` | Record pre-existing failing baseline tests into `allowed_failures.json` instead of aborting. |
+| `--solver-attempts N` / `--no-blind-solver` / `--no-spec-judge` | Configure non-circular verification gates (`blind_solver` + separate-model `spec_coverage` judge). |
+| `analyze --repo-url URL [--ref REF]` | Inspect detected Python version, install command, pytest paths, and AST module map without LLM calls. |
+| `validate --tasks-dir PATH [--docker]` | Re-run structural and optional Harbor Docker (`nop` + `oracle`) validation. |
+| `doctor [--strict]` | Check Python `>= 3.11`, `GEMINI_API_KEY`, `git`, Docker daemon, GitHub HTTPS connectivity, and disk space. |
+
+> **Migration note (`--repo` deprecation):** Older scripts using `python -m task_factory generate --repo <local-path>` still work with a deprecation warning, but new workflows should pass `--repo-url https://github.com/<owner>/<name> [--ref <tag|sha>]`.
+
+---
+
+## Architecture
+
+1. **`repo_analyzer.py`** — Validates GitHub HTTPS URLs, clones into `workdir/<owner>__<name>`, pins exact 40-char commit SHA via `git rev-parse`, detects Python version (`requires-python`), install command, and pytest runner (rejecting non-Python/pytest repositories early), enforces repo size & baseline runtime limits, and checks baseline health in an isolated checkout.
+2. **`planner.py` & `synthesizer.py`** — Plans distinct feature additions from AST summaries and synthesizes `instruction.md`, verbatim `FileEdit` hunks, and feature tests. Path traversal (`..`, absolute paths, symlink/root escapes) is rejected in both edits and unified diffs.
+3. **`verifier.py` & `gates.py`** — Runs isolated worktree verification across 6 quality gates:
+   - `nop` (`reward == 0.0` unpatched baseline check)
+   - `oracle` (`reward == 1.0` with synthesized patch)
+   - `regression` (`pass_to_pass` full test suite minus `allowed_failures`)
+   - `ast_mutation` (AST operator/constant/return mutations must kill tests)
+   - `spec_coverage & overfit` (separate Gemini judge model traces assertions to `instruction.md` + deterministic overfit heuristics)
+   - `blind_solver` (separate solver model attempts `N` patches from `instruction.md` alone; trivial `100%` or unsolvable `0%` tasks are rejected and `difficulty` is measured from pass rate)
+4. **`packager.py` & `reporter.py`** — Emits Harbor `v0.25.x` bundles (`task.toml` with `network_mode = "no-network"`, parameterized `environment/Dockerfile`, `solution/solve.sh`, `tests/run_eval.py`) plus per-run `run_manifest.json` and `validation_report.{json,md}`.
+5. **Streamlit Studio (`streamlit_app.py`, `app_pages/`)** — Includes a 6-step benchmark factory wizard, a package explorer, a verification proof viewer, and a **Submit your solution** runner where users inspect `instruction.md` alone, download `.zip` bundles, and score patches/branches in clean temporary checkouts.
+
+---
+
+## Project Layout
 
 ```text
-task_factory/
-  __init__.py
-  __main__.py          # Entry point: python -m task_factory
-  cli.py               # Subcommands: analyze, generate, validate
-  config.py            # FactoryConfig & Gemini model fallback chain
-  llm.py               # Structured-output Gemini client with cooldown & retries
-  repo_analyzer.py     # AST + Git + pytest baseline analyzer
-  planner.py           # Cross-subsystem feature planner & diversity validator
-  synthesizer.py       # Generates instruction.md, FileEdits, and pytest feature suite
-  verifier.py          # Isolated checkout verifier: nop, git apply, oracle, regression, AST mutation
-  packager.py          # Emits Harbor v0.25.x task directories + runs Harbor lint
-  reporter.py          # Generates validation_report.json & VALIDATION_REPORT.md
-tests/
-  test_task_factory.py # Unit tests for planner, edits, AST mutator, reward math, Harbor packager
-pyproject.toml
-TECHNICAL_EXPLANATION.md
+├── task_factory/         # Core pipeline (analyzer, planner, synthesizer, gates, verifier, packager, doctor)
+├── app_pages/            # Streamlit multipage UI (overview, explorer, factory_studio, submit_solution, verification)
+├── generated_tasks/      # Sample Harbor v0.25.x outputs (namespaced by <owner>__<repo>)
+├── docs/                 # Hackathon pitch decks, submission guide, walkthrough demo video
+├── tests/                # Pytest suite (pipeline, non-circular gates, UI AppTests, mocked LLM tests)
+├── run.py                # Cross-platform task runner (setup, doctor, test, analyze, generate, validate, ui)
+├── Makefile              # Unix convenience targets wrapping run.py
+├── run_pipeline.bat      # Thin Windows wrapper forwarding to run.py
+└── docker-compose.yml    # Containerized Streamlit UI + dependencies
 ```
 
 ---
 
-## Setup
+## Troubleshooting
 
-1. **Create and activate virtual environment (Python 3.11+):**
-
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install --upgrade pip
-   .\.venv\Scripts\python.exe -m pip install "harbor==0.25.*" google-genai pytest python-dotenv pydantic rich
-   ```
-
-2. **Configure API Key:**
-   Create a `.env` file in the repository root:
-
-   ```env
-   GEMINI_API_KEY=your_gemini_api_key_here
-   ```
-
-3. **Clone and verify starter repository (`pallets/click` at tag `8.5.1`):**
-
-   ```powershell
-   git clone https://github.com/pallets/click.git repos/click
-   git -C repos/click checkout 8.5.1
-   .\.venv\Scripts\python.exe -m pip install --no-deps -e repos/click
-   Push-Location repos/click; ..\..\.venv\Scripts\pytest.exe -q; Pop-Location
-   ```
-
----
-
-## Running the Pipeline
-
-You can either double-click [run_pipeline.bat](run_pipeline.bat) for an interactive menu (or pass `test`, `analyze`, `generate`, `clean-generate`, `validate`, `docker` on the command line), or run the Python commands directly:
-
-### 1. Run Factory Unit Tests
-```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_task_factory.py -v
-```
-
-### 2. Analyze Target Repository
-```powershell
-.\.venv\Scripts\python.exe -m task_factory analyze --repo repos/click
-```
-
-### 3. Generate & Verify 5 Harbor Task Packages
-```powershell
-.\.venv\Scripts\python.exe -m task_factory generate --repo repos/click --output-dir generated_tasks --num-tasks 5 --resume
-```
-Use `--clean` instead of `--resume` to regenerate from scratch.
-
-### 4. Independently Validate Generated Tasks (Local Isolated Checkouts)
-```powershell
-.\.venv\Scripts\python.exe -m task_factory validate --tasks-dir generated_tasks --repo repos/click
-```
-
-### 5. Official Harbor Docker Validation (Requires Docker Desktop Running)
-Add `--docker` to validate with Harbor inside Docker containers, or run directly:
-```powershell
-.\.venv\Scripts\harbor.exe run -p generated_tasks\<task_id> -a nop -k 1 -o runs\nop --no-delete -y
-.\.venv\Scripts\harbor.exe run -p generated_tasks\<task_id> -a oracle -k 1 -o runs\oracle --no-delete -y
-```
-
----
-
-## Generated Task Package Layout (Harbor `v0.25.x`)
-
-Each generated folder `generated_tasks/click__<slug>/` conforms to Harbor `schema_version = "1.4"`:
-
-* `instruction.md` — Self-contained feature specification (only file shown to the evaluated agent)
-* `task.toml` — Harbor config & `[metadata]` (`repo`, `repo_url`, `base_commit`, `license`, `subsystem`, `difficulty`)
-* `environment/Dockerfile` — Builds `python:3.13-slim`, clones `pallets/click` at `base_commit`, installs editable + pinned `pytest`
-* `solution/solution.patch` & `solution/solve.sh` — Canonical `git diff` patch and Harbor oracle apply script
-* `tests/test_feature_<slug>.py` — New feature tests (`fail_to_pass`)
-* `tests/fail_to_pass.json` & `tests/pass_to_pass.json` — SWE-bench-style test nodeid inventories
-* `tests/run_eval.py` & `tests/test.sh` — Computes reward (`0.0` if any regression test fails; else `passed_feature / total_feature`) into `/logs/verifier/reward.txt` and `rewards.json`
+- **Missing `GEMINI_API_KEY`:** Run `python run.py doctor`. Add `GEMINI_API_KEY=...` to `.env` in the repository root, or launch `python run.py ui` to explore bundled sample tasks without an API key.
+- **Docker daemon unavailable:** `python run.py generate` validates all gates in isolated local `git worktree` / temporary checkouts even without Docker. Start Docker Desktop / `dockerd` only when running `--docker` container checks.
+- **Baseline suite fails on upstream repo:** Re-run with `--allow-baseline-failures` to automatically record upstream failures in `allowed_failures.json` and exclude them from `pass_to_pass`.
+- **Lint & type checks fail locally:** Run `ruff check .`, `mypy task_factory tests`, and `pytest tests/ -v`.

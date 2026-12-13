@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +67,9 @@ def write_validation_reports(
 ) -> tuple[Path, Path]:
     """Write machine-readable JSON and human-readable Markdown validation reports."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    generated_at = datetime.now(timezone.utc).isoformat()
+    generated_at = datetime.now(UTC).isoformat()
 
-    records = []
+    records: list[dict[str, Any]] = []
     for vt, tdir in zip(verified_tasks, task_dirs, strict=True):
         diff_value = vt.measured_difficulty or vt.planned.difficulty
         records.append(
